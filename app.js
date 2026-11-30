@@ -224,7 +224,7 @@ function estadoGrupo(lec, g, gr, idx = indiceAplicadas(), om = omitidas()) {
   const ap = estado.aplic?.[idAplic(lec.id, g, gr)];
   const base = { total: al.length, hechos: hechos.length, calificaron, aplicoIC: !!ap, faltasIC: ap?.faltas?.length || 0, aplico: ap?.docente || '' };
   if (om.has(lec.id)) return { ...base, clave: 'omitida', texto: 'Omitida' };
-  if (lec.semana > semanaTranscurrida()) return { ...base, clave: 'futura', texto: 'Próxima' };
+  if (lec.semana > semanaTranscurrida() && !hechos.length && !idx.has(`${lec.id}_${g}${gr}`)) return { ...base, clave: 'futura', texto: 'Próxima' };
   if (!al.length) return { ...base, clave: 'vacio', texto: 'Sin alumnos' };
   if (hechos.length >= al.length) return { ...base, clave: 'completo', texto: 'Completo' };
   if (hechos.length || idx.has(`${lec.id}_${g}${gr}`)) return { ...base, clave: 'proceso', texto: `En proceso` };
@@ -313,7 +313,8 @@ function pantallaDocente() {
   const m = miMaestro(); if (!m) { vista.innerHTML = '<div class="cargando">Cargando…</div>'; return; }
   const { ultima } = semanaVigente();
   // Lecturas relevantes: las que califica y las que aplica, hasta la semana vigente.
-  const califica = LECTURAS.filter(l => (m.asignaturas || []).includes(l.asignatura) && (m.grados || []).includes(l.grado) && l.semana <= Math.max(ultima, 1));
+  const idx0 = indiceAplicadas();
+  const califica = LECTURAS.filter(l => (m.asignaturas || []).includes(l.asignatura) && (m.grados || []).includes(l.grado) && (l.semana <= Math.max(ultima, 1) || aplicadaEnMisGrupos(m, l, idx0)));
   const aplicaIC = (m.asignaturas || []).includes('Integración Curricular');
   const ids = new Set(califica.map(l => l.id));
   if (ui.lec) ids.add(ui.lec.id);
@@ -332,6 +333,15 @@ function tarjetaGrupo(lec, g, gr, accion) {
 
 const misGrupos = (m, g) => (m?.grupos || []).length ? GRUPOS[g].filter(gr => m.grupos.includes(`${g}${gr}`)) : GRUPOS[g];
 // Avance por grado: la semana más alta que ya tiene captura o aplicación en algún grupo del grado.
+// Avance de un grupo: la semana más alta ya aplicada o capturada en ese grupo.
+function frenteGrupo(g, gr, idx = indiceAplicadas()) { let f = 0; LECTURAS.forEach(l => { if (l.grado === g && idx.has(`${l.id}_${g}${gr}`)) f = Math.max(f, l.semana); }); return f; }
+// Lo que le toca a un grupo: la primera lectura no omitida y no aplicada después de su avance (o la de la semana del calendario si aún no empieza).
+function siguienteGrupo(g, gr, semCal, idx = indiceAplicadas(), om = omitidas()) {
+  const f = frenteGrupo(g, gr, idx), desde = f ? f + 1 : semCal;
+  return LECTURAS.filter(l => l.grado === g && l.semana >= desde && !om.has(l.id) && !idx.has(`${l.id}_${g}${gr}`)).sort((a, b) => a.semana - b.semana)[0] || null;
+}
+// Lectura ya aplicada (o con capturas) en alguno de los grupos del maestro.
+const aplicadaEnMisGrupos = (m, l, idx) => misGrupos(m, l.grado).some(gr => idx.has(`${l.id}_${l.grado}${gr}`));
 function frente(g, idx = indiceAplicadas()) { let f = 0; LECTURAS.forEach(l => { if (l.grado === g && GRUPOS[g].some(gr => idx.has(`${l.id}_${g}${gr}`))) f = Math.max(f, l.semana); }); return f; }
 // Resumen de una lectura en los grupos de un maestro.
 function resumenLec(m, l, idx, om) {
@@ -353,17 +363,22 @@ function inicioDocente(m, califica, aplicaIC, ultima) {
   /* ----- Integración Curricular: ¿qué lectura vas a aplicar? ----- */
   if (aplicaIC) {
     const grados = (m.grados || []).slice().sort();
-    const lecsA = LECTURAS.filter(l => grados.includes(l.grado) && !om.has(l.id) && l.semana <= Math.max(sem.sem, ...grados.map(g => frente(g, idx) + 1))).sort((a, b) => a.grado - b.grado || a.semana - b.semana);
-    const sugeridas = grados.map(g => { const f = frente(g, idx); return LECTURAS.find(l => l.grado === g && l.semana === (f ? Math.min(f + 1, 30) : sem.sem)); }).filter(Boolean);
+    // Lo que le toca a cada grupo del maestro; la sugerida de cada grado es la del grupo más atrasado, para que todos avancen en orden.
+    const conAl = (g, gr) => estado.alumnos.some(a => a.estado === 'activo' && a.grado === g && a.grupo === gr);
+    const toca = {}; grados.forEach(g => misGrupos(m, g).filter(gr => conAl(g, gr)).forEach(gr => { toca[`${g}${gr}`] = siguienteGrupo(g, gr, sem.sem, idx, om); }));
+    const tope = g => Math.max(sem.sem, ...misGrupos(m, g).map(gr => (toca[`${g}${gr}`]?.semana || 0)));
+    const lecsA = LECTURAS.filter(l => grados.includes(l.grado) && !om.has(l.id) && l.semana <= tope(l.grado)).sort((a, b) => a.grado - b.grado || a.semana - b.semana);
+    const sugeridas = grados.map(g => misGrupos(m, g).map(gr => toca[`${g}${gr}`]).filter(Boolean).sort((a, b) => a.semana - b.semana)[0]).filter(Boolean);
     if (!ui.selApl || !lecsA.some(l => l.id === ui.selApl)) ui.selApl = (sugeridas[0] || lecsA[0])?.id;
     const la = lecturaPorId(ui.selApl);
     html += `<section class="tarjeta destacada"><h2>¿Qué lectura vas a aplicar?</h2>
       <p class="ayuda">Elige la lectura por su título. Están en orden; la marcada como <b>siguiente</b> es la que sigue según lo que ya se trabajó.</p>
       <select id="sel-apl" class="sel-grande" aria-label="Lectura a aplicar">${grados.map(g => `<optgroup label="${NOM_GRADO[g]}">${lecsA.filter(l => l.grado === g).map(l => { const r = resumenLec(m, l, idx, om);
-        return `<option value="${l.id}" ${l.id === ui.selApl ? 'selected' : ''}>${esc(optLec(l, r, sugeridas.some(s => s.id === l.id) ? 'siguiente' : r.aplicada ? 'ya aplicada' : r.algunaAplicada ? 'aplicada en parte' : l.semana < (frente(g, idx) || sem.sem) ? 'por recuperar' : ''))}</option>`; }).join('')}</optgroup>`).join('')}</select>
+        return `<option value="${l.id}" ${l.id === ui.selApl ? 'selected' : ''}>${esc(optLec(l, r, sugeridas.some(s => s.id === l.id) ? 'siguiente' : r.aplicada ? 'ya aplicada' : r.algunaAplicada ? 'aplicada en parte' : l.semana < sem.sem ? 'por recuperar' : ''))}</option>`; }).join('')}</optgroup>`).join('')}</select>
       ${la ? `<div class="hoja-dice"><span>Las hojas dirán:</span><b>${esc(la.titulo)}</b><span>${NOM_GRADO[la.grado]}, semana ${la.semana} del cuadernillo. La califica <b>${esc(la.asignatura)}</b>.</span><button type="button" class="btn linea chico" id="guia-ses" style="margin-top:.5rem;justify-self:start">📋 Guía de la sesión y clave</button></div>
       <div class="grupos-apl">${misGrupos(m, la.grado).map(gr => { const e = estadoGrupo(la, la.grado, gr, idx, om);
-        return `<div class="apl"><div><b>${la.grado}.° ${gr}</b>${e.aplicoIC ? `<span class="ok">Aplicada, ${e.faltasIC} faltas</span>` : e.hechos ? `<span class="ok">Ya en calificación (${e.hechos}/${e.total})</span>` : '<span>Sin aplicar</span>'}</div>
+        const tg = toca[`${la.grado}${gr}`], otra = !e.aplicoIC && !e.hechos && tg && tg.id !== la.id;
+        return `<div class="apl"><div><b>${la.grado}.° ${gr}</b>${e.aplicoIC ? `<span class="ok">Aplicada, ${e.faltasIC} faltas</span>` : e.hechos ? `<span class="ok">Ya en calificación (${e.hechos}/${e.total})</span>` : '<span>Sin aplicar</span>'}${otra ? `<span class="aviso-orden">⚠️ A este grupo le toca antes: <b>${esc(tg.titulo)}</b> (sem. ${tg.semana})</span>` : ''}</div>
         <div class="fila-btn"><button type="button" class="btn linea chico" data-hojas="${la.id}" data-g="${la.grado}" data-gr="${gr}" aria-label="Imprimir hojas de ${la.grado}.° ${gr}">Hojas</button><button type="button" class="btn chico" data-faltas="${la.id}" data-g="${la.grado}" data-gr="${gr}" aria-label="Registrar faltas de ${la.grado}.° ${gr}">Faltas</button></div></div>`; }).join('')}</div>` : '<p class="vacio">No tienes grados asignados.</p>'}
     </section>`;
   }
@@ -373,8 +388,8 @@ function inicioDocente(m, califica, aplicaIC, ultima) {
   if (mias.length) {
     const res = Object.fromEntries(mias.map(l => [l.id, resumenLec(m, l, idx, om)]));
     const sugerida = mias.filter(l => res[l.id].clave === 'proceso').sort((a, b) => a.semana - b.semana)[0]
-      || mias.filter(l => res[l.id].clave !== 'completo' && l.semana === frente(l.grado, idx)).sort((a, b) => a.grado - b.grado)[0]
-      || mias.filter(l => res[l.id].clave !== 'completo' && l.semana === frente(l.grado, idx) + 1)[0]
+      || mias.filter(l => res[l.id].clave !== 'completo' && aplicadaEnMisGrupos(m, l, idx)).sort((a, b) => a.semana - b.semana || a.grado - b.grado)[0]
+      || mias.filter(l => res[l.id].clave !== 'completo' && l.semana <= Math.max(ultima, 1)).sort((a, b) => b.semana - a.semana)[0]
       || mias.filter(l => res[l.id].clave !== 'completo').sort((a, b) => b.semana - a.semana)[0] || mias[mias.length - 1];
     if (!ui.selCal || !(ui.selCal === '__otra' || mias.some(l => l.id === ui.selCal))) ui.selCal = sugerida.id;
     const faltan = mias.reduce((n, l) => n + misGrupos(m, l.grado).filter(gr => ['proceso', 'pendiente'].includes(estadoGrupo(l, l.grado, gr, idx, om).clave)).length, 0);
@@ -391,7 +406,7 @@ function inicioDocente(m, califica, aplicaIC, ultima) {
           const sig = LECTURAS.filter(l => (m.asignaturas || []).includes(l.asignatura) && (m.grados || []).includes(l.grado) && l.semana > Math.max(ultima, 1)).sort((a, b) => a.semana - b.semana)[0];
           return `<p class="aviso-noap">⏳ Esta lectura todavía no se aplica en Integración Curricular, así que aún no hay hojas que calificar.${sig ? ` Tu siguiente lectura es <b>${esc(sig.titulo)}</b> (${sig.grado}.° grado, semana ${sig.semana}).` : ''} Si tienes hojas de otra lectura, elige <b>«Otra lectura (atrasada o de un compañero)»</b>.</p>`; })()}
         <div class="t-grupos">${misGrupos(m, lc.grado).map(gr => tarjetaGrupo(lc, lc.grado, gr, 'calificar')).join('')}</div>`
-      : `<div class="campo" style="margin-top:.8rem"><label for="o-lec">Lectura que vas a calificar</label><select id="o-lec" class="sel-grande">${[1, 2, 3].map(g => `<optgroup label="${NOM_GRADO[g]}">${LECTURAS.filter(l => l.grado === g && l.semana <= Math.max(ultima, 1) + 1).map(l => `<option value="${l.id}">${esc(optLec(l, null, aplicadaEscuela(l, idx)))}</option>`).join('')}</optgroup>`).join('')}</select></div>
+      : `<div class="campo" style="margin-top:.8rem"><label for="o-lec">Lectura que vas a calificar</label><select id="o-lec" class="sel-grande">${[1, 2, 3].map(g => `<optgroup label="${NOM_GRADO[g]}">${LECTURAS.filter(l => l.grado === g && (l.semana <= Math.max(ultima, 1) + 1 || GRUPOS[g].some(gr => idx.has(`${l.id}_${g}${gr}`)))).map(l => `<option value="${l.id}">${esc(optLec(l, null, aplicadaEscuela(l, idx)))}</option>`).join('')}</optgroup>`).join('')}</select></div>
         <button type="button" class="btn linea" id="o-ir">Elegir grupo</button>`}
       <p class="resumen-mio" style="margin-top:1rem">${faltan ? `En total te faltan <b>${faltan}</b> grupos por calificar.` : '¡Vas al corriente! No tienes grupos pendientes.'}</p>
     </section>`;
@@ -404,7 +419,7 @@ function inicioDocente(m, califica, aplicaIC, ultima) {
         <div class="ml-grupos">${est.map(({ gr, e }) => `<button type="button" class="chip-est ${e.clave}" data-accion="calificar" data-lec="${l.id}" data-g="${l.grado}" data-gr="${gr}">${CHIP[e.clave]} ${l.grado}.° ${gr} <span>${e.total ? `${e.hechos}/${e.total}` : ''}</span></button>`).join('')}</div></div>`).join('')}</div></details>`;
   } else if (!aplicaIC) {
     html += `<section class="tarjeta"><h2>¿Qué lectura vas a calificar?</h2><p class="vacio">Tus asignaturas aún no tienen lecturas asignadas en el calendario. Si cubres a un compañero, usa la opción de abajo.</p>
-      <div class="campo"><label for="o-lec">Lectura que vas a calificar</label><select id="o-lec" class="sel-grande">${[1, 2, 3].map(g => `<optgroup label="${NOM_GRADO[g]}">${LECTURAS.filter(l => l.grado === g && l.semana <= Math.max(ultima, 1) + 1).map(l => `<option value="${l.id}">${esc(optLec(l, null, aplicadaEscuela(l, idx)))}</option>`).join('')}</optgroup>`).join('')}</select></div>
+      <div class="campo"><label for="o-lec">Lectura que vas a calificar</label><select id="o-lec" class="sel-grande">${[1, 2, 3].map(g => `<optgroup label="${NOM_GRADO[g]}">${LECTURAS.filter(l => l.grado === g && (l.semana <= Math.max(ultima, 1) + 1 || GRUPOS[g].some(gr => idx.has(`${l.id}_${g}${gr}`)))).map(l => `<option value="${l.id}">${esc(optLec(l, null, aplicadaEscuela(l, idx)))}</option>`).join('')}</optgroup>`).join('')}</select></div>
       <button type="button" class="btn linea" id="o-ir">Elegir grupo</button></section>`;
   }
 
@@ -2266,6 +2281,15 @@ function vistaResponsables(cont, volver) {
   const huecos = {};
   LECTURAS.forEach(l => GRUPOS[l.grado].forEach(gr => { if (!maestrosDe(l.asignatura, l.grado, gr).length) { const k = `${l.asignatura}|${l.grado}${gr}`; (huecos[k] ||= { asig: l.asignatura, g: l.grado, gr, sems: [] }).sems.push(l.semana); } }));
   const listaH = Object.values(huecos).sort((a, b) => a.asig.localeCompare(b.asig, 'es') || a.g - b.g || a.gr.localeCompare(b.gr));
+  // Orden: en cada grupo, lecturas aplicadas mientras otras anteriores (no omitidas) siguen sin aplicar.
+  const idxR = indiceAplicadas(), omR = omitidas(), desorden = [];
+  Object.entries(GRUPOS).forEach(([g, grs]) => grs.forEach(gr => { g = +g;
+    if (!estado.alumnos.some(a => a.estado === 'activo' && a.grado === g && a.grupo === gr)) return;
+    const f = frenteGrupo(g, gr, idxR); if (!f) return;
+    const faltan = LECTURAS.filter(l => l.grado === g && l.semana < f && !omR.has(l.id) && !idxR.has(`${l.id}_${g}${gr}`)).map(l => l.semana);
+    if (faltan.length) desorden.push({ g, gr, f, faltan, ult: LECTURAS.find(l => l.grado === g && l.semana === f) }); }));
+  // Asignaturas de un maestro que no tienen lecturas en alguno de sus grados (no es error, pero explica por qué no le aparece nada).
+  const sinLec = estado.maestros.filter(m => m.activo !== false).flatMap(m => (m.asignaturas || []).filter(x => x !== 'Integración Curricular').flatMap(x => (m.grados || []).filter(g => !LECTURAS.some(l => l.asignatura === x && l.grado === g)).map(g => `${m.nombre}: ${x} no tiene lecturas en ${g}.°`)));
   cont.innerHTML = `${volver ? '<button type="button" class="btn-texto oscuro" id="r-volver">← Volver al inicio</button>' : ''}
     <div class="tarjeta"><h2>Responsables</h2>
     <p class="ayuda"><b>Integración Curricular aplica</b> la lectura en su hora, registra las faltas y entrega las hojas en orden de lista. <b>La asignatura de la semana califica</b> esas hojas. Si un maestro cubre a otro, califica con la opción «Otra lectura» y la dirección lo marca como correcto.</p>
@@ -2273,7 +2297,13 @@ function vistaResponsables(cont, volver) {
     ${cuerpo}
     ${listaH.length ? `<details class="tarjeta"><summary><h2>Lecturas sin maestro registrado <span class="etiqueta baja">${listaH.length}</span></h2></summary>
       <p class="ayuda">${estado.rol === 'directivo' ? 'Combinaciones de asignatura y grupo que nadie tiene registradas. Corrígelas en la pestaña Maestros (asignaturas, grados y grupos).' : 'Si te corresponde alguna de estas, avisa a la dirección para que te registre.'}</p>
-      <ul class="resp-lecs">${listaH.map(h => `<li><b>${esc(h.asig)}</b>, ${h.g}.° ${h.gr} <span class="ayuda">semanas ${h.sems.sort((a, b) => a - b).join(', ')}</span></li>`).join('')}</ul></details>` : ''}`;
+      <ul class="resp-lecs">${listaH.map(h => `<li><b>${esc(h.asig)}</b>, ${h.g}.° ${h.gr} <span class="ayuda">semanas ${h.sems.sort((a, b) => a - b).join(', ')}</span></li>`).join('')}</ul></details>` : ''}
+    ${estado.rol === 'directivo' && desorden.length ? `<details class="tarjeta" open><summary><h2>Lecturas aplicadas fuera de orden <span class="etiqueta baja">${desorden.length}</span></h2></summary>
+      <p class="ayuda">Grupos que ya trabajaron una lectura más adelante pero tienen anteriores sin aplicar ni capturar. Puede ser una lectura adelantada, una captura en la lectura equivocada o una lectura que se saltó. Si se saltó a propósito, márcala como omitida en Calendario.</p>
+      <ul class="resp-lecs">${desorden.map(d => `<li><b>${d.g}.° ${d.gr}</b> va en la semana ${d.f} (${esc(d.ult?.titulo || '')}) <span class="ayuda">sin aplicar: semana${d.faltan.length > 1 ? 's' : ''} ${d.faltan.join(', ')}</span></li>`).join('')}</ul></details>` : ''}
+    ${estado.rol === 'directivo' && sinLec.length ? `<details class="tarjeta"><summary><h2>Asignaturas sin lecturas en un grado <span class="etiqueta">${sinLec.length}</span></h2></summary>
+      <p class="ayuda">No es un error: el calendario no tiene lecturas de esa asignatura en ese grado, por eso a ese maestro no le aparece nada ahí.</p>
+      <ul class="resp-lecs">${sinLec.map(t => `<li>${esc(t)}</li>`).join('')}</ul></details>` : ''}`;
   cont.querySelector('#r-volver')?.addEventListener('click', volver);
   cont.querySelectorAll('[data-rm]').forEach(b => b.addEventListener('click', () => { resp.modo = b.dataset.rm; vistaResponsables(cont, volver); }));
   cont.querySelector('#r-ant')?.addEventListener('click', () => { resp.sem--; vistaResponsables(cont, volver); });

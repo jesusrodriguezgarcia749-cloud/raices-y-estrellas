@@ -704,3 +704,6 @@ body.eia-presentando{overflow:hidden}
 .eia-pres .eia-t p{font-size:23px}
 .eia-pres .eia-t .eia-dato{font-size:19px}
 .eia-pres .eia-caja span{font-size:20px}
+
+/* Aviso de orden al aplicar una lectura */
+.aviso-orden{display:block;margin-top:.25rem;font-size:.85rem;color:#8A4B0F;background:#FFF3DC;border-radius:8px;padding:.25rem .5rem}
