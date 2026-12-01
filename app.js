@@ -3362,21 +3362,24 @@ function tabHoy() {
   const porHacer = enRango.filter(i => faltasInc(i).length).sort(orden);
   const enSeg = enRango.filter(i => !faltasInc(i).length && estInc(i) !== 'atendido').sort(orden);
   const listos = enRango.filter(i => !faltasInc(i).length && estInc(i) === 'atendido').sort(orden);
-  const deHoy = L.filter(i => i.fecha === hoy).length;
+  const listaHoy = L.filter(i => i.fecha === hoy).sort(orden), deHoy = listaHoy.length;
+  const diasDe = f => f ? Math.round((fISO(hoy) - fISO(f)) / 86400000) : 0;
   const citasHoy = L.filter(i => i.cita?.fecha === hoy && !i.cita.resultado);
   const proxCitas = L.filter(i => i.cita?.enviado && !i.cita.resultado && i.cita.fecha >= hoy && i.cita.fecha <= sumarDias(hoy, 7)).sort((a, b) => (a.cita.fecha + a.cita.hora).localeCompare(b.cita.fecha + b.cita.hora));
   const msj = todosMensajes().filter(m => fLoc(m.t) === hoy).length;
   const tarjeta = (i, tono) => `<div class="hoy-inc ${tono}${i.gravedad === 'grave' ? ' grave' : ''}">
     <div class="hoy-cab"><button type="button" class="enlace-al" data-hoy-ver="${i.id}"><b>${esc(titulo(nomInc(i)))}</b></button> <small>· ${esc(grpInc(i).replace(/^(\d)/, '$1.° '))} · ${i.fecha === hoy ? 'hoy' : fTab(i.fecha)}${i.hora ? ', ' + hora12(i.hora) : ''} · ${esc(i.reporta || '—')}</small>${i.gravedad === 'grave' ? ' <span class="etiqueta" style="background:#B42318;color:#fff">⚠ Grave</span>' : ''} <span class="envio ${colEst[estInc(i)]}">${estTxt(i)}</span></div>
     <div class="hoy-tipos">${esc(esConf(i) ? 'Asunto confidencial' : (i.tipos || []).join(', ') || 'Reporte')}</div>
-    ${tono === 'rojo' ? `<p class="hoy-falta">Falta: ${faltasInc(i).join(' · ')}</p>` : ''}
+    ${tono === 'rojo' ? `<p class="hoy-falta">Falta: ${faltasInc(i).join(' · ')}${i.fecha && i.fecha < hoy ? ` <span class="hoy-dias">· pendiente desde hace ${(d => d === 1 ? 'un día' : d + ' días')(diasDe(i.fecha))}</span>` : ''}</p>` : ''}
     ${avisosInc(i)}
     <div class="fila-btn" style="margin:.3rem 0 0">${i.cita && !i.cita.enviado && !i.cita.resultado ? (i.cita.porConfirmar ? `<button type="button" class="btn oro chico" data-inc-nc="${i.id}">Confirmar cita</button>` : `<button type="button" class="btn oro chico" data-inc-cit="${i.id}">📲 Enviar citatorio</button>`) : ''}${i.cita?.enviado && !i.cita.resultado && i.cita.fecha < hoy ? `<button type="button" class="btn oro chico" data-inc-res="${i.id}">Anotar cómo fue la cita</button>` : ''}<button type="button" class="btn ${estInc(i) === 'atendido' ? 'linea' : 'oro'} chico" data-inc-at="${i.id}">Seguimiento</button><button type="button" class="btn linea chico" data-hoy-ver="${i.id}">Ver reporte</button></div></div>`;
   p.innerHTML = `<div class="tarjeta"><h2>Hoy · ${fechaLarga(fISO(hoy))}</h2>
-    <div class="resumen hoy-res"><button type="button" data-ir="incidencias"><b>${deHoy}</b>reportes de hoy</button><button type="button" data-ir="hoy-hacer"><b>${porHacer.length}</b>por hacer</button><button type="button" data-ir="cv-citas"><b>${citasHoy.length}</b>citas hoy</button><button type="button" data-ir="cv-msj"><b>${msj}</b>mensajes hoy</button></div>
+    <div class="resumen hoy-res"><button type="button" data-ir="hoy-solo" aria-pressed="${!!cvA.hSoloHoy}"><b>${deHoy}</b>reportes de hoy</button><button type="button" data-ir="hoy-hacer"><b>${porHacer.length}</b>por hacer</button><button type="button" data-ir="cv-citas"><b>${citasHoy.length}</b>citas hoy</button><button type="button" data-ir="cv-msj"><b>${msj}</b>mensajes hoy</button></div>
     <div class="fila-btn"><button type="button" class="btn oro" id="cv-nueva">Registrar incidencia</button>${nAvisar() ? `<button type="button" class="btn linea" id="cv-ir-av">📲 Avisos a familias en serie (${nAvisar()})</button>` : ''}<button type="button" class="btn linea" id="cv-ir-lk">🔗 Links del personal</button></div>
     <div class="fila-btn" style="margin:.2rem 0 0"><small class="ayuda" style="align-self:center">Mostrar reportes de:</small>${[['7', 'Última semana'], ['30', 'Último mes'], ['todo', 'Todos']].map(([k, t]) => `<button type="button" class="btn ${(cvA.hRango || '7') === k ? 'oro' : 'linea'} chico" data-hr="${k}">${t}</button>`).join('')}</div></div>
     ${citasHoy.length || proxCitas.length ? `<div class="tarjeta"><h3 style="margin:0 0 .3rem">📅 Citas de esta semana</h3>${[...new Set([...citasHoy, ...proxCitas])].map(i => `<p style="margin:.2rem 0"><b>${i.cita.fecha === hoy ? 'Hoy' : fTab(i.cita.fecha)}, ${hora12(i.cita.hora)}</b> · ${esc(titulo(nomInc(i)))} <small>· ${esc(grpInc(i).replace(/^(\d)/, '$1.° '))} · con ${esc(i.cita.con || '—')}</small> ${i.cita.fecha <= hoy ? `<button type="button" class="btn linea chico" data-inc-res="${i.id}">Anotar cómo fue</button>` : ''}</p>`).join('')}</div>` : ''}
+    ${cvA.hSoloHoy ? `<div class="tarjeta" id="hoy-solo" style="border:2px solid var(--oro, #E3B85C)"><div class="fila-btn" style="justify-content:space-between;align-items:center;margin:0 0 .4rem"><h2 style="margin:0">📋 Reportes de hoy (${deHoy})</h2><button type="button" class="btn linea chico" id="hoy-todos">Ver todos</button></div>
+      ${deHoy ? listaHoy.map(i => tarjeta(i, faltasInc(i).length ? 'rojo' : estInc(i) === 'atendido' ? 'verde' : 'amarillo')).join('') : '<p class="vacio">Hoy no se ha registrado ningún reporte.</p>'}</div>` : ''}
     <div class="tarjeta" id="hoy-hacer"><h2 style="margin-bottom:.2rem">🔴 Por hacer (${porHacer.length})</h2><p class="ayuda" style="margin:0 0 .5rem">Reportes a los que todavía les falta algún aviso. Cuando los avisos tienen palomita, el reporte baja solo.</p>
       ${porHacer.length ? porHacer.map(i => tarjeta(i, 'rojo')).join('') : '<p class="vacio">✅ Todo avisado. No hay pendientes.</p>'}</div>
     ${enSeg.length ? `<div class="tarjeta"><h2 style="margin-bottom:.2rem">🟡 Avisados, en seguimiento (${enSeg.length})</h2><p class="ayuda" style="margin:0 0 .5rem">Ya se avisó a todos; falta cerrar el caso con «Seguimiento» cuando quede atendido.</p>${enSeg.map(i => tarjeta(i, 'amarillo')).join('')}</div>` : ''}
@@ -3385,7 +3388,8 @@ function tabHoy() {
   $('#cv-ir-av')?.addEventListener('click', () => { estado.pestana = 'cv-avisar'; panelDirectivo(); });
   $('#cv-ir-lk').addEventListener('click', () => linksMaestros());
   p.querySelectorAll('[data-hr]').forEach(b => b.addEventListener('click', () => { cvA.hRango = b.dataset.hr; tabHoy(); }));
-  p.querySelectorAll('[data-ir]').forEach(b => b.addEventListener('click', () => { const t = b.dataset.ir; if (t === 'hoy-hacer') $('#hoy-hacer').scrollIntoView({ behavior: 'smooth' }); else { estado.pestana = t; panelDirectivo(); } }));
+  p.querySelectorAll('[data-ir]').forEach(b => b.addEventListener('click', () => { const t = b.dataset.ir; if (t === 'hoy-hacer') $('#hoy-hacer').scrollIntoView({ behavior: 'smooth' }); else if (t === 'hoy-solo') { cvA.hSoloHoy = !cvA.hSoloHoy; tabHoy(); if (cvA.hSoloHoy) $('#hoy-solo')?.scrollIntoView({ behavior: 'smooth' }); } else { estado.pestana = t; panelDirectivo(); } }));
+  $('#hoy-todos')?.addEventListener('click', () => { cvA.hSoloHoy = false; tabHoy(); });
   p.querySelectorAll('[data-hoy-ver]').forEach(b => b.addEventListener('click', () => { const id = b.dataset.hoyVer; const ver = () => { const i = (incA.lista || []).find(z => z.id === id); if (!i) return; abrirModal('Reporte', filaInc(i)); ligarBotonesInc($('#modal-cuerpo'), () => { ver(); tabHoy(); }); }; ver(); }));
   ligarBotonesInc(p, () => { cerrarModal(); tabHoy(); });
 }
