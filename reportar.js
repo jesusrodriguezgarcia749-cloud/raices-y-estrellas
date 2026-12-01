@@ -26,7 +26,7 @@ const horaAhora = () => { const d = new Date(); return `${String(d.getHours()).p
 const hora12 = h => { if (!h) return ''; const [H, M] = h.split(':').map(Number); return `${((H + 11) % 12) + 1}:${String(M).padStart(2, '0')} ${H < 12 ? 'a. m.' : 'p. m.'}`; };
 function aviso(t, mal = false) { const el = $('#aviso'); el.textContent = t; el.classList.toggle('mal', mal); el.hidden = false; clearTimeout(aviso.t); aviso.t = setTimeout(() => { el.hidden = true; }, 3800); }
 
-const TIPOS = ['Uniforme o presentación personal', 'Objetos no permitidos', 'Uso de celular', 'Conducta disruptiva en clase', 'Falta de respeto al docente o personal', 'Agresión física o verbal a compañeros', 'Acoso o uso indebido de redes sociales', 'Incumplimiento de tareas o material', 'Inasistencia, retardo o salida sin permiso', 'Daño a instalaciones o material', 'Otro'];
+const TIPOS = ['Uniforme o presentación personal', 'Objetos no permitidos', 'Uso de celular', 'Conducta disruptiva en clase', 'Falta de respeto al docente o personal', 'Agresión física o verbal a compañeros', 'Acoso o uso indebido de redes sociales', 'Incumplimiento de tareas o material', 'Inasistencia, retardo o salida sin permiso', 'Daño a instalaciones o material', 'Conducta inadecuada durante el homenaje o acto cívico', 'Otro'];
 const GRAV = { leve: 'Leve', moderada: 'Moderada', grave: 'Grave' };
 const EST = { pendiente: 'Pendiente', seguimiento: 'En seguimiento', atendido: 'Atendido' };
 const RES = { asistio: 'Asistió', noasistio: 'No asistió', reprogramada: 'Se reprogramó' };
