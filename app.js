@@ -2755,10 +2755,55 @@ function avisosInc(i) {
   const rp = reportaExterno(i) ? pill(!!i.avisoReporta, `data-inc-rep="${i.id}"`, `${nR} · ${i.avisoReporta ? f(i.avisoReporta) : ''}`, `Avisar a ${nR}`, avisadoInc(i) || i.avisoTutor || estInc(i) === 'atendido' ? '' : ' opc') : '';
   return `<div class="avisos-inc">${fam}${tu}${rp}</div>`;
 }
+/* ---------- Teléfonos del personal (config/personal): para abrir WhatsApp directo con el tutor o con quien reportó ---------- */
+const telPA = { mapa: null };
+async function cargarTelPersonal() {
+  if (telPA.mapa) return telPA.mapa;
+  try { const s = await getDoc(doc(db, 'config', 'personal')); telPA.mapa = s.exists() ? (s.data().tel || {}) : {}; } catch (e) { console.warn(e); telPA.mapa = {}; }
+  return telPA.mapa;
+}
+// Busca el teléfono por nombre: exacto (sin acentos) o, si no, por las dos primeras palabras del nombre.
+function telDe(nombre) {
+  const M = telPA.mapa || {}, n = normal(nombre); if (!n) return '';
+  if (M[n]) return M[n];
+  const dos = n.split(/\s+/).slice(0, 2).join(' '), k = Object.keys(M).find(x => x.split(/\s+/).slice(0, 2).join(' ') === dos || x.startsWith(n) || n.startsWith(x));
+  return k ? M[k] : '';
+}
+const abrirWA = (nombre, txt) => { const t = telDe(nombre); open(soloDig(t).length === 10 ? waTel(t, txt) : 'https://wa.me/?text=' + encodeURIComponent(txt), '_blank', 'noopener'); return soloDig(t).length === 10; };
+async function telefonosPersonal() {
+  abrirModal('📞 Teléfonos del personal', '<p class="cargando">Cargando…</p>');
+  let plant = null, links = [];
+  try { plant = await cargarPlantilla(); } catch (e) { console.warn(e); }
+  try { const s = await getDocs(collection(db, 'buzon')); links = s.docs.map(d => d.data()); } catch (e) { console.warn(e); }
+  telPA.mapa = null; const M = await cargarTelPersonal();
+  const cargo = {};
+  Object.values(plant || {}).forEach(ms => (ms || []).forEach(m => { const n = (m.docente || '').trim(); if (n && !/sin docente/i.test(n)) cargo[n] ||= 'Docente'; }));
+  Object.entries(TUTORES).forEach(([g, n]) => { cargo[n] = `Tutor de ${g.replace(/^(\d)/, '$1.° ')}`; });
+  links.filter(l => l.maestro).forEach(l => { cargo[l.maestro] ||= l.cargo || 'Docente'; });
+  Object.values(M).length && Object.keys(M).forEach(k => { if (!Object.keys(cargo).some(n => normal(n) === k)) cargo[k] = 'Agregado a mano'; });
+  const nombres = Object.keys(cargo).sort((a, b) => a.localeCompare(b, 'es'));
+  $('#modal-cuerpo').innerHTML = `<p class="ayuda">Escribe el WhatsApp de cada persona a <b>10 dígitos</b>, sin espacios ni +52. Con eso, «Avisar al tutor» y «Avisar a quien reportó» abren el chat de esa persona directo. Si un número queda vacío, WhatsApp te deja escoger el contacto como antes.</p>
+    <input type="search" id="tp-buscar" placeholder="Buscar por nombre…" style="width:100%;margin:.3rem 0 .6rem">
+    <div id="tp-lista">${nombres.map(n => { const v = M[normal(n)] || ''; return `<label class="tp-fila" data-n="${esc(normal(n))}"><span><b>${esc(titulo(n))}</b><small>${esc(cargo[n])}</small></span><input type="tel" inputmode="numeric" maxlength="14" placeholder="10 dígitos" data-tp="${esc(n)}" value="${esc(v)}"><i class="tp-ok">${soloDig(v).length === 10 ? '✓' : ''}</i></label>`; }).join('')}</div>
+    <details style="margin:.6rem 0"><summary>➕ Agregar a alguien que no está en la lista</summary><div class="fila-btn"><input id="tp-nuevo-n" placeholder="Nombre completo" style="flex:1"><input id="tp-nuevo-t" type="tel" inputmode="numeric" placeholder="10 dígitos" style="width:9rem"></div></details>
+    <p class="ayuda" id="tp-msg"></p>
+    <div class="fila-btn"><button type="button" class="btn oro" id="tp-guardar">Guardar teléfonos</button></div>`;
+  $('#tp-buscar').addEventListener('input', e => { const q = normal(e.target.value); document.querySelectorAll('#tp-lista .tp-fila').forEach(f => { f.hidden = q && !f.dataset.n.includes(q); }); });
+  document.querySelectorAll('#tp-lista [data-tp]').forEach(inp => inp.addEventListener('input', () => { const d = soloDig(inp.value); inp.nextElementSibling.textContent = d.length === 10 ? '✓' : d ? '…' : ''; }));
+  $('#tp-guardar').addEventListener('click', async () => {
+    const nuevo = {}, malos = [];
+    document.querySelectorAll('#tp-lista [data-tp]').forEach(inp => { const d = soloDig(inp.value); if (!d) return; if (d.length !== 10) malos.push(titulo(inp.dataset.tp)); else nuevo[normal(inp.dataset.tp)] = d; });
+    const nn = $('#tp-nuevo-n').value.trim(), nt = soloDig($('#tp-nuevo-t').value); if (nn && nt) { if (nt.length === 10) nuevo[normal(nn)] = nt; else malos.push(nn); }
+    if (malos.length) { $('#tp-msg').innerHTML = `<b style="color:#b3261e">Revisa estos números (deben ser 10 dígitos): ${esc(malos.join(', '))}</b>`; return; }
+    try { await setDoc(doc(db, 'config', 'personal'), { tel: nuevo, actualizado: serverTimestamp() }); telPA.mapa = nuevo; bitacora('teléfonos del personal actualizados', `${Object.keys(nuevo).length} números`); cerrarModal(); aviso(`Guardado: ${Object.keys(nuevo).length} teléfonos del personal.`); }
+    catch (e) { console.error(e); $('#tp-msg').innerHTML = '<b style="color:#b3261e">No se pudo guardar. Revisa tu conexión o avisa al subdirector.</b>'; }
+  });
+}
+
 async function avisarTutor(i, alVolver) {
   if (!i) return;
   if (i.avisoTutor && !confirm(`Al tutor ya se le avisó el ${fTab(fLoc(i.avisoTutor))}. ¿Se lo mando otra vez?`)) return;
-  open('https://wa.me/?text=' + encodeURIComponent(avisoTutorTxt(i)), '_blank', 'noopener');
+  await cargarTelPersonal(); abrirWA(TUTORES[grpInc(i)] || '', avisoTutorTxt(i));
   const t = new Date().toISOString();
   try { await updateDoc(refInc(i), { avisoTutor: t }); i.avisoTutor = t; bitacora('aviso al tutor', nomInc(i)); aviso('Quedó registrado el aviso al tutor.'); tutA.ult = 0; } catch (e) { errorInc(e); return; }
   alVolver ? alVolver() : panelDirectivo();
@@ -2766,7 +2811,7 @@ async function avisarTutor(i, alVolver) {
 async function avisarReporta(i, alVolver) {
   if (!i) return;
   if (i.avisoReporta && !confirm(`A ${i.reporta} ya se le avisó el ${fTab(fLoc(i.avisoReporta))}. ¿Le mando la actualización?`)) return;
-  open('https://wa.me/?text=' + encodeURIComponent(avisoReportaTxt(i)), '_blank', 'noopener');
+  await cargarTelPersonal(); abrirWA(i.reporta || '', avisoReportaTxt(i));
   const t = new Date().toISOString();
   try { await updateDoc(refInc(i), { avisoReporta: t }); i.avisoReporta = t; bitacora('aviso a quien reportó', nomInc(i)); aviso(`Quedó registrado el aviso a ${i.reporta.split(' ')[0]}.`); } catch (e) { errorInc(e); return; }
   alVolver ? alVolver() : panelDirectivo();
@@ -3029,7 +3074,7 @@ function concentradoInc(pre = {}) {
   };
   const alTutor = (o, via) => { if (o.modo === 'tut') registrarConc(o.m, via).then(() => { if (estado.pestana === 'cv-grupo') tabGrupo(); }); };
   $('#ci-ok').addEventListener('click', () => { const o = leer(); if (!o) return; cerrarModal(); imprimir(htmlConcentrado(o.m, o.modo)); alTutor(o, 'imprimir'); });
-  $('#ci-wa').addEventListener('click', () => { const o = leer(); if (!o) return; open('https://wa.me/?text=' + encodeURIComponent(textoConcentrado(o.m, o.modo)), '_blank', 'noopener'); alTutor(o, 'whatsapp'); });
+  $('#ci-wa').addEventListener('click', async () => { const o = leer(); if (!o) return; const txt = textoConcentrado(o.m, o.modo); await cargarTelPersonal(); if (o.modo === 'tut') abrirWA(TUTORES[$('#ci-g').value] || '', txt); else open('https://wa.me/?text=' + encodeURIComponent(txt), '_blank', 'noopener'); alTutor(o, 'whatsapp'); });
   $('#ci-pdf').addEventListener('click', async e => { const o = leer(); if (!o) return; if (typeof PDFLib === 'undefined') { aviso('No se pudo cargar la herramienta de PDF. Revisa la conexión.', true); return; }
     const b = e.target, tx = b.textContent; b.disabled = true; b.textContent = 'Generando…';
     try {
@@ -3386,7 +3431,7 @@ function tabHoy() {
       <button type="button" class="hoy-flecha" id="hd-sig" aria-label="Día siguiente" ${esHoy ? 'disabled' : ''}>›</button>
       ${esHoy ? '' : '<button type="button" class="btn linea chico" id="hd-hoy">Volver a hoy</button>'}</div>
     <div class="resumen hoy-res"><button type="button" data-ir="hoy-solo" aria-pressed="${verDia}"><b>${deHoy}</b>reportes ${deDia}${pendDia ? `<small class="hoy-pend">${pendDia} con avisos pendientes</small>` : ''}</button><button type="button" data-ir="hoy-hacer"><b>${porHacer.length}</b>por hacer</button><button type="button" data-ir="cv-citas"><b>${citasHoy.length}</b>citas ${deDia}</button><button type="button" data-ir="cv-msj"><b>${msj}</b>mensajes ${deDia}</button></div>
-    <div class="fila-btn"><button type="button" class="btn oro" id="cv-nueva">Registrar incidencia</button>${nAvisar() ? `<button type="button" class="btn linea" id="cv-ir-av">📲 Avisos a familias en serie (${nAvisar()})</button>` : ''}<button type="button" class="btn linea" id="cv-ir-lk">🔗 Links del personal</button></div>
+    <div class="fila-btn"><button type="button" class="btn oro" id="cv-nueva">Registrar incidencia</button>${nAvisar() ? `<button type="button" class="btn linea" id="cv-ir-av">📲 Avisos a familias en serie (${nAvisar()})</button>` : ''}<button type="button" class="btn linea" id="cv-ir-lk">🔗 Links del personal</button><button type="button" class="btn linea" id="cv-ir-tel">📞 Teléfonos del personal</button></div>
     <div class="fila-btn" style="margin:.2rem 0 0"><small class="ayuda" style="align-self:center">Mostrar reportes de:</small>${[['7', 'Última semana'], ['30', 'Último mes'], ['todo', 'Todos']].map(([k, t]) => `<button type="button" class="btn ${(cvA.hRango || '7') === k ? 'oro' : 'linea'} chico" data-hr="${k}">${t}</button>`).join('')}</div></div>
     ${citasHoy.length || proxCitas.length ? `<div class="tarjeta"><h3 style="margin:0 0 .3rem">📅 Citas de esta semana</h3>${[...new Set([...citasHoy, ...proxCitas])].map(i => `<p style="margin:.2rem 0"><b>${i.cita.fecha === hoy ? 'Hoy' : fTab(i.cita.fecha)}, ${hora12(i.cita.hora)}</b> · ${esc(titulo(nomInc(i)))} <small>· ${esc(grpInc(i).replace(/^(\d)/, '$1.° '))} · con ${esc(i.cita.con || '—')}</small> ${i.cita.fecha <= hoy ? `<button type="button" class="btn linea chico" data-inc-res="${i.id}">Anotar cómo fue</button>` : ''}</p>`).join('')}</div>` : ''}
     ${verDia ? `<div class="tarjeta" id="hoy-solo" style="border:2px solid var(--oro, #E3B85C)"><div class="fila-btn" style="justify-content:space-between;align-items:center;margin:0 0 .4rem"><h2 style="margin:0">📋 Reportes ${deDia} (${deHoy})</h2>
@@ -3399,6 +3444,7 @@ function tabHoy() {
   $('#cv-nueva').addEventListener('click', () => formIncidencia());
   $('#cv-ir-av')?.addEventListener('click', () => { estado.pestana = 'cv-avisar'; panelDirectivo(); });
   $('#cv-ir-lk').addEventListener('click', () => linksMaestros());
+  $('#cv-ir-tel').addEventListener('click', () => telefonosPersonal());
   p.querySelectorAll('[data-hr]').forEach(b => b.addEventListener('click', () => { cvA.hRango = b.dataset.hr; tabHoy(); }));
   p.querySelectorAll('[data-ir]').forEach(b => b.addEventListener('click', () => { const t = b.dataset.ir; if (t === 'hoy-hacer') $('#hoy-hacer').scrollIntoView({ behavior: 'smooth' }); else if (t === 'hoy-solo') { cvA.hSoloHoy = !cvA.hSoloHoy; tabHoy(); if (cvA.hSoloHoy) $('#hoy-solo')?.scrollIntoView({ behavior: 'smooth' }); } else { estado.pestana = t; panelDirectivo(); } }));
   $('#hoy-todos')?.addEventListener('click', () => { cvA.hSoloHoy = false; tabHoy(); });
@@ -3890,7 +3936,7 @@ function formCita(i, alVolver, resultado) {
 async function linksMaestros() {
   abrirModal('Links del personal', '<p class="cargando">Cargando…</p>');
   let plant, links = [];
-  try { plant = await cargarPlantilla(); const s = await getDocs(collection(db, 'buzon')); links = s.docs.map(d => ({ id: d.id, ...d.data() })); }
+  try { await cargarTelPersonal(); plant = await cargarPlantilla(); const s = await getDocs(collection(db, 'buzon')); links = s.docs.map(d => ({ id: d.id, ...d.data() })); }
   catch (e) { console.error(e); $('#modal-cuerpo').innerHTML = `<p>Falta un permiso en las reglas de Firebase para los links de los maestros. Pega este bloque arriba de <b>// Todo lo demás, cerrado.</b> y publica:</p>
     <pre style="white-space:pre-wrap;background:#fff;border:1px solid var(--linea);border-radius:10px;padding:.7rem;font-size:.8rem">${esc(REGLA_BUZON)}</pre><div class="fila-btn"><button type="button" class="btn oro" id="lk-copiar">Copiar el bloque</button></div>`;
     $('#lk-copiar').addEventListener('click', async () => { try { await navigator.clipboard.writeText(REGLA_BUZON); aviso('Bloque copiado.'); } catch { prompt('Copia el bloque:', REGLA_BUZON); } }); return; }
@@ -3911,7 +3957,7 @@ async function linksMaestros() {
         <div class="rp-nums"><div class="campo"><label for="lk-nom">Nombre</label><input id="lk-nom" placeholder="Por ejemplo: Verónica Pérez"></div><div class="campo"><label for="lk-car">Cargo</label><select id="lk-car">${CARGOS_PERS.filter(c => c !== 'Docente').map(c => `<option>${c}</option>`).join('')}</select></div></div>
         <div class="fila-btn" style="margin:0"><button type="button" class="btn oro chico" id="lk-add">Generar su link</button></div></div>
       ${nombres.map(n => { const l = activos.get(n); return `<div class="rep-fila" style="display:block"><b>${esc(n)}</b> <small class="ayuda">· ${cargo[n] === 'Docente' ? esc([...roster[n]].join(', ')) : esc(cargo[n])}</small>
-        <div class="fila-btn" style="margin-top:.3rem">${l ? `<a class="btn oro chico" href="https://wa.me/?text=${encodeURIComponent(msj(n, l.id))}" target="_blank" rel="noopener">Enviar por WhatsApp</a><button type="button" class="btn linea chico" data-lk-cp="${l.id}">Copiar link</button><button type="button" class="btn linea chico" data-lk-off="${l.id}">Desactivar</button>` : `<button type="button" class="btn linea chico" data-lk-new="${esc(n)}">Generar link</button>`}</div></div>`; }).join('') || '<p>No hay maestros en la plantilla. Revisa «Maestros por grupo» en la pestaña de Reportes.</p>'}`;
+        <div class="fila-btn" style="margin-top:.3rem">${l ? `<a class="btn oro chico" href="${soloDig(telDe(n)).length === 10 ? waTel(telDe(n), msj(n, l.id)) : 'https://wa.me/?text=' + encodeURIComponent(msj(n, l.id))}" target="_blank" rel="noopener">Enviar por WhatsApp${soloDig(telDe(n)).length === 10 ? '' : ' (escoger contacto)'}</a><button type="button" class="btn linea chico" data-lk-cp="${l.id}">Copiar link</button><button type="button" class="btn linea chico" data-lk-off="${l.id}">Desactivar</button>` : `<button type="button" class="btn linea chico" data-lk-new="${esc(n)}">Generar link</button>`}</div></div>`; }).join('') || '<p>No hay maestros en la plantilla. Revisa «Maestros por grupo» en la pestaña de Reportes.</p>'}`;
     const crear = async lista => { const lote = writeBatch(db), al = snap(); lista.forEach(n => { const t = nuevoToken(), d = { maestro: n, cargo: cargo[n] || 'Docente', materias: [...(roster[n] || [])], activo: true, alumnos: al, creadoISO: new Date().toISOString() }; lote.set(doc(db, 'buzon', t), d); activos.set(n, { id: t, ...d }); }); await lote.commit(); bitacora('links de maestros generados', `${lista.length}`); };
     $('#lk-add').addEventListener('click', async e => { const n = $('#lk-nom').value.replace(/\s+/g, ' ').trim(); if (n.length < 3) { aviso('Escribe el nombre.', true); return; }
       if (activos.has(n)) { aviso('Esa persona ya tiene link.', true); return; }

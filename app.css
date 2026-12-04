@@ -731,3 +731,7 @@ body.eia-presentando{overflow:hidden}
 .hoy-dia{display:grid;grid-template-columns:auto 1fr auto;align-items:center}
 .hoy-dia #hd-hoy{grid-column:1/-1;justify-self:start}
 .hoy-fecha{min-width:0;font-size:clamp(1.1rem,4.6vw,1.45rem);text-align:center}
+.tp-fila{display:grid;grid-template-columns:1fr 8.5rem 1.2rem;gap:.5rem;align-items:center;padding:.4rem 0;border-bottom:1px solid #EFE6CF}
+.tp-fila small{display:block;color:#7a6a45;font-size:.8em}
+.tp-fila input{width:100%}
+.tp-ok{color:#2E7D4F;font-style:normal;font-weight:700}
