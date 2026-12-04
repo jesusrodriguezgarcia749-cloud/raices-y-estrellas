@@ -1629,7 +1629,7 @@ function panelDirectivo() {
   vista.querySelectorAll('[data-area]').forEach(b => b.addEventListener('click', () => { const a = b.dataset.area === 'cv'; if (a === cv) return; if (estado.pestana === 'reportes') soltarReporte(); estado.pestana = a ? 'cv-hoy' : 'tablero'; panelDirectivo(); }));
   vista.querySelectorAll('.pestanas button').forEach(b => b.addEventListener('click', () => { if (estado.pestana === 'reportes' && b.dataset.t !== 'reportes') soltarReporte(); estado.pestana = b.dataset.t; panelDirectivo(); }));
   ({ tablero: () => tablero($('#panel')), revision: tabRevision, analisis: tabAnalisis, calendario: tabCalendario, responsables: () => vistaResponsables($('#panel')), alumnos: tabAlumnos, reportes: tabReportes, incidencias: tabIncidencias, maestros: tabMaestros, datos: tabDatos,
-    'cv-hoy': tabHoy, 'cv-grupo': tabGrupo, 'cv-avisar': tabAvisar, 'cv-citas': tabCitas, 'cv-agenda': tabDirectorio, 'cv-msj': tabMensajes, 'cv-links': tabLinks, 'cv-eia': tabResultadosEIA })[estado.pestana]();
+    'cv-hoy': tabHoy, 'cv-grupo': tabGrupo, 'cv-avisar': tabAvisar, 'cv-citas': tabCitas, 'cv-agenda': tabDirectorio, 'cv-personal': tabPersonal, 'cv-msj': tabMensajes, 'cv-links': tabLinks, 'cv-eia': tabResultadosEIA })[estado.pestana]();
   if (cv) vigilarSubnav(); else subObs?.disconnect();
   if (foco) { const f = $('#filtro-alumnos'); f.focus(); f.setSelectionRange(f.value.length, f.value.length); }
 }
@@ -2770,8 +2770,12 @@ function telDe(nombre) {
   return k ? M[k] : '';
 }
 const abrirWA = (nombre, txt) => { const t = telDe(nombre); open(soloDig(t).length === 10 ? waTel(t, txt) : 'https://wa.me/?text=' + encodeURIComponent(txt), '_blank', 'noopener'); return soloDig(t).length === 10; };
-async function telefonosPersonal() {
-  abrirModal('📞 Teléfonos del personal', '<p class="cargando">Cargando…</p>');
+function tabPersonal() {
+  $('#panel').innerHTML = `<div class="tarjeta"><h2>📞 Agenda del personal</h2><div id="tp-box"></div></div>`;
+  telefonosPersonal($('#tp-box'));
+}
+async function telefonosPersonal(box) {
+  box.innerHTML = '<p class="cargando">Cargando…</p>';
   let plant = null, links = [];
   try { plant = await cargarPlantilla(); } catch (e) { console.warn(e); }
   try { const s = await getDocs(collection(db, 'buzon')); links = s.docs.map(d => d.data()); } catch (e) { console.warn(e); }
@@ -2782,7 +2786,7 @@ async function telefonosPersonal() {
   links.filter(l => l.maestro).forEach(l => { cargo[l.maestro] ||= l.cargo || 'Docente'; });
   Object.values(M).length && Object.keys(M).forEach(k => { if (!Object.keys(cargo).some(n => normal(n) === k)) cargo[k] = 'Agregado a mano'; });
   const nombres = Object.keys(cargo).sort((a, b) => a.localeCompare(b, 'es'));
-  $('#modal-cuerpo').innerHTML = `<p class="ayuda">Escribe el WhatsApp de cada persona a <b>10 dígitos</b>, sin espacios ni +52. Con eso, «Avisar al tutor» y «Avisar a quien reportó» abren el chat de esa persona directo. Si un número queda vacío, WhatsApp te deja escoger el contacto como antes.</p>
+  box.innerHTML = `<p class="ayuda">Escribe el WhatsApp de cada persona a <b>10 dígitos</b>, sin espacios ni +52. Con eso, «Avisar al tutor» y «Avisar a quien reportó» abren el chat de esa persona directo. Si un número queda vacío, WhatsApp te deja escoger el contacto como antes.</p>
     <input type="search" id="tp-buscar" placeholder="Buscar por nombre…" style="width:100%;margin:.3rem 0 .6rem">
     <div id="tp-lista">${nombres.map(n => { const v = M[normal(n)] || ''; return `<label class="tp-fila" data-n="${esc(normal(n))}"><span><b>${esc(titulo(n))}</b><small>${esc(cargo[n])}</small></span><input type="tel" inputmode="numeric" maxlength="14" placeholder="10 dígitos" data-tp="${esc(n)}" value="${esc(v)}"><i class="tp-ok">${soloDig(v).length === 10 ? '✓' : ''}</i></label>`; }).join('')}</div>
     <details style="margin:.6rem 0"><summary>➕ Agregar a alguien que no está en la lista</summary><div class="fila-btn"><input id="tp-nuevo-n" placeholder="Nombre completo" style="flex:1"><input id="tp-nuevo-t" type="tel" inputmode="numeric" placeholder="10 dígitos" style="width:9rem"></div></details>
@@ -2795,7 +2799,7 @@ async function telefonosPersonal() {
     document.querySelectorAll('#tp-lista [data-tp]').forEach(inp => { const d = soloDig(inp.value); if (!d) return; if (d.length !== 10) malos.push(titulo(inp.dataset.tp)); else nuevo[normal(inp.dataset.tp)] = d; });
     const nn = $('#tp-nuevo-n').value.trim(), nt = soloDig($('#tp-nuevo-t').value); if (nn && nt) { if (nt.length === 10) nuevo[normal(nn)] = nt; else malos.push(nn); }
     if (malos.length) { $('#tp-msg').innerHTML = `<b style="color:#b3261e">Revisa estos números (deben ser 10 dígitos): ${esc(malos.join(', '))}</b>`; return; }
-    try { await setDoc(doc(db, 'config', 'personal'), { tel: nuevo, actualizado: serverTimestamp() }); telPA.mapa = nuevo; bitacora('teléfonos del personal actualizados', `${Object.keys(nuevo).length} números`); cerrarModal(); aviso(`Guardado: ${Object.keys(nuevo).length} teléfonos del personal.`); }
+    try { await setDoc(doc(db, 'config', 'personal'), { tel: nuevo, actualizado: serverTimestamp() }); telPA.mapa = nuevo; bitacora('teléfonos del personal actualizados', `${Object.keys(nuevo).length} números`); aviso(`Guardado: ${Object.keys(nuevo).length} teléfonos del personal.`); $('#tp-msg').innerHTML = `<b style="color:#2E7D4F">✓ Guardado: ${Object.keys(nuevo).length} teléfonos.</b>`; }
     catch (e) { console.error(e); $('#tp-msg').innerHTML = '<b style="color:#b3261e">No se pudo guardar. Revisa tu conexión o avisa al subdirector.</b>'; }
   });
 }
@@ -3210,7 +3214,7 @@ function tabDirectorio() {
   p.innerHTML = `
   <div class="tarjeta">
     <h2>📇 Agenda de papás</h2>
-    <p class="ayuda">Teléfonos de las familias, ligados a cada alumno. Solo la cuenta directiva los ve. Cuando un papá cambie de número, corrígelo aquí o desde el expediente del alumno.</p>
+    <p class="ayuda">Teléfonos de las familias, ligados a cada alumno. Solo la cuenta directiva los ve. <b>Para agregar o corregir uno por uno:</b> toca el grupo aquí abajo y, en el alumno, toca <b>Editar</b>. Cuando un papá cambie de número, corrígelo igual.</p>
     <div class="resumen"><div><b>${conT}</b>con teléfono</div><div><b>${tot - conT}</b>sin teléfono</div><div><b>${malos.length}</b>número equivocado</div><div><b>${tot ? Math.round(conT / tot * 100) : 0}%</b>completo</div></div>
     <div class="fila-btn"><button type="button" class="btn oro" id="ct-imp">Importar directorio de Claude</button><input type="file" id="ct-arch" accept=".json,application/json" hidden><button type="button" class="btn linea" id="ct-hoja">Hoja para que los tutores completen</button></div></div>
   <div class="grupos" role="group" aria-label="Grupos">${LISTA_GRUPOS.map(x => { const c = cob(x); return `<button type="button" class="grupo g${x.grado}" data-cg="${x.id}" aria-pressed="${g === x.id}"><b>${x.grado}.° ${x.grupo}</b><span>${c.con} de ${c.A.length}</span></button>`; }).join('')}</div>
@@ -3303,7 +3307,7 @@ function hojaContactos() {
    ====================================================================== */
 const CV_TABS = [['cv-hoy', 'Hoy'], ['incidencias', 'Reportes'], ['cv-avisar', 'Familias'], ['cv-grupo', 'Tutores'], ['reportes', 'Reporte general'], ['cv-eia', 'Resultados EIA']];
 // Sub-pestañas: Familias junta avisos, citas, agenda y mensajes; Tutores junta el semáforo por grupo y los links.
-const CV_SUB = { 'cv-avisar': [['cv-avisar', 'Por avisar'], ['cv-citas', 'Citas'], ['cv-agenda', 'Agenda de papás'], ['cv-msj', 'Mensajes enviados']], 'cv-grupo': [['cv-grupo', 'Por grupo'], ['cv-links', 'Links del personal']] };
+const CV_SUB = { 'cv-avisar': [['cv-avisar', 'Por avisar'], ['cv-citas', 'Citas'], ['cv-agenda', 'Agenda de papás'], ['cv-personal', 'Agenda del personal'], ['cv-msj', 'Mensajes enviados']], 'cv-grupo': [['cv-grupo', 'Por grupo'], ['cv-links', 'Links del personal']] };
 const padreCV = t => (Object.entries(CV_SUB).find(([, l]) => l.some(([k]) => k === t)) || [t])[0];
 const esCV = t => CV_TABS.some(([k]) => k === padreCV(t));
 // La barra de sub-pestañas se vuelve a poner sola cada vez que una pestaña se repinta.
@@ -3431,7 +3435,7 @@ function tabHoy() {
       <button type="button" class="hoy-flecha" id="hd-sig" aria-label="Día siguiente" ${esHoy ? 'disabled' : ''}>›</button>
       ${esHoy ? '' : '<button type="button" class="btn linea chico" id="hd-hoy">Volver a hoy</button>'}</div>
     <div class="resumen hoy-res"><button type="button" data-ir="hoy-solo" aria-pressed="${verDia}"><b>${deHoy}</b>reportes ${deDia}${pendDia ? `<small class="hoy-pend">${pendDia} con avisos pendientes</small>` : ''}</button><button type="button" data-ir="hoy-hacer"><b>${porHacer.length}</b>por hacer</button><button type="button" data-ir="cv-citas"><b>${citasHoy.length}</b>citas ${deDia}</button><button type="button" data-ir="cv-msj"><b>${msj}</b>mensajes ${deDia}</button></div>
-    <div class="fila-btn"><button type="button" class="btn oro" id="cv-nueva">Registrar incidencia</button>${nAvisar() ? `<button type="button" class="btn linea" id="cv-ir-av">📲 Avisos a familias en serie (${nAvisar()})</button>` : ''}<button type="button" class="btn linea" id="cv-ir-lk">🔗 Links del personal</button><button type="button" class="btn linea" id="cv-ir-tel">📞 Teléfonos del personal</button></div>
+    <div class="fila-btn"><button type="button" class="btn oro" id="cv-nueva">Registrar incidencia</button>${nAvisar() ? `<button type="button" class="btn linea" id="cv-ir-av">📲 Avisos a familias en serie (${nAvisar()})</button>` : ''}<button type="button" class="btn linea" id="cv-ir-lk">🔗 Links del personal</button></div>
     <div class="fila-btn" style="margin:.2rem 0 0"><small class="ayuda" style="align-self:center">Mostrar reportes de:</small>${[['7', 'Última semana'], ['30', 'Último mes'], ['todo', 'Todos']].map(([k, t]) => `<button type="button" class="btn ${(cvA.hRango || '7') === k ? 'oro' : 'linea'} chico" data-hr="${k}">${t}</button>`).join('')}</div></div>
     ${citasHoy.length || proxCitas.length ? `<div class="tarjeta"><h3 style="margin:0 0 .3rem">📅 Citas de esta semana</h3>${[...new Set([...citasHoy, ...proxCitas])].map(i => `<p style="margin:.2rem 0"><b>${i.cita.fecha === hoy ? 'Hoy' : fTab(i.cita.fecha)}, ${hora12(i.cita.hora)}</b> · ${esc(titulo(nomInc(i)))} <small>· ${esc(grpInc(i).replace(/^(\d)/, '$1.° '))} · con ${esc(i.cita.con || '—')}</small> ${i.cita.fecha <= hoy ? `<button type="button" class="btn linea chico" data-inc-res="${i.id}">Anotar cómo fue</button>` : ''}</p>`).join('')}</div>` : ''}
     ${verDia ? `<div class="tarjeta" id="hoy-solo" style="border:2px solid var(--oro, #E3B85C)"><div class="fila-btn" style="justify-content:space-between;align-items:center;margin:0 0 .4rem"><h2 style="margin:0">📋 Reportes ${deDia} (${deHoy})</h2>
@@ -3444,7 +3448,6 @@ function tabHoy() {
   $('#cv-nueva').addEventListener('click', () => formIncidencia());
   $('#cv-ir-av')?.addEventListener('click', () => { estado.pestana = 'cv-avisar'; panelDirectivo(); });
   $('#cv-ir-lk').addEventListener('click', () => linksMaestros());
-  $('#cv-ir-tel').addEventListener('click', () => telefonosPersonal());
   p.querySelectorAll('[data-hr]').forEach(b => b.addEventListener('click', () => { cvA.hRango = b.dataset.hr; tabHoy(); }));
   p.querySelectorAll('[data-ir]').forEach(b => b.addEventListener('click', () => { const t = b.dataset.ir; if (t === 'hoy-hacer') $('#hoy-hacer').scrollIntoView({ behavior: 'smooth' }); else if (t === 'hoy-solo') { cvA.hSoloHoy = !cvA.hSoloHoy; tabHoy(); if (cvA.hSoloHoy) $('#hoy-solo')?.scrollIntoView({ behavior: 'smooth' }); } else { estado.pestana = t; panelDirectivo(); } }));
   $('#hoy-todos')?.addEventListener('click', () => { cvA.hSoloHoy = false; tabHoy(); });
