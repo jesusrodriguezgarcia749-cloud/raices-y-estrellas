@@ -3362,24 +3362,36 @@ function tabHoy() {
   const porHacer = enRango.filter(i => faltasInc(i).length).sort(orden);
   const enSeg = enRango.filter(i => !faltasInc(i).length && estInc(i) !== 'atendido').sort(orden);
   const listos = enRango.filter(i => !faltasInc(i).length && estInc(i) === 'atendido').sort(orden);
-  const listaHoy = L.filter(i => i.fecha === hoy).sort(orden), deHoy = listaHoy.length;
+  // Día que se está viendo (por defecto hoy): se cambia con las flechas, el calendario o «Volver a hoy».
+  const dia = cvA.hDia && cvA.hDia <= hoy ? cvA.hDia : hoy, esHoy = dia === hoy;
+  const pend = i => faltasInc(i).length > 0;
+  const listaDiaTodo = L.filter(i => i.fecha === dia).sort(orden), deHoy = listaDiaTodo.length, pendDia = listaDiaTodo.filter(pend).length;
+  const listaHoy = cvA.hSinEnviar ? listaDiaTodo.filter(pend) : listaDiaTodo;
+  const verDia = !!cvA.hSoloHoy || !esHoy;
   const diasDe = f => f ? Math.round((fISO(hoy) - fISO(f)) / 86400000) : 0;
-  const citasHoy = L.filter(i => i.cita?.fecha === hoy && !i.cita.resultado);
+  const citasHoy = L.filter(i => i.cita?.fecha === dia && !i.cita.resultado);
   const proxCitas = L.filter(i => i.cita?.enviado && !i.cita.resultado && i.cita.fecha >= hoy && i.cita.fecha <= sumarDias(hoy, 7)).sort((a, b) => (a.cita.fecha + a.cita.hora).localeCompare(b.cita.fecha + b.cita.hora));
-  const msj = todosMensajes().filter(m => fLoc(m.t) === hoy).length;
+  const msj = todosMensajes().filter(m => fLoc(m.t) === dia).length;
+  const nomDia = esHoy ? 'Hoy' : dia === sumarDias(hoy, -1) ? 'Ayer' : dia === sumarDias(hoy, -2) ? 'Antier' : DIAS_SEM[fISO(dia).getDay()];
+  const deDia = esHoy ? 'de hoy' : nomDia === 'Ayer' || nomDia === 'Antier' ? `de ${nomDia.toLowerCase()}` : `del ${fTab(dia)}`;
   const tarjeta = (i, tono) => `<div class="hoy-inc ${tono}${i.gravedad === 'grave' ? ' grave' : ''}">
     <div class="hoy-cab"><button type="button" class="enlace-al" data-hoy-ver="${i.id}"><b>${esc(titulo(nomInc(i)))}</b></button> <small>· ${esc(grpInc(i).replace(/^(\d)/, '$1.° '))} · ${i.fecha === hoy ? 'hoy' : fTab(i.fecha)}${i.hora ? ', ' + hora12(i.hora) : ''} · ${esc(i.reporta || '—')}</small>${i.gravedad === 'grave' ? ' <span class="etiqueta" style="background:#B42318;color:#fff">⚠ Grave</span>' : ''} <span class="envio ${colEst[estInc(i)]}">${estTxt(i)}</span></div>
     <div class="hoy-tipos">${esc(esConf(i) ? 'Asunto confidencial' : (i.tipos || []).join(', ') || 'Reporte')}</div>
     ${tono === 'rojo' ? `<p class="hoy-falta">Falta: ${faltasInc(i).join(' · ')}${i.fecha && i.fecha < hoy ? ` <span class="hoy-dias">· pendiente desde hace ${(d => d === 1 ? 'un día' : d + ' días')(diasDe(i.fecha))}</span>` : ''}</p>` : ''}
     ${avisosInc(i)}
     <div class="fila-btn" style="margin:.3rem 0 0">${i.cita && !i.cita.enviado && !i.cita.resultado ? (i.cita.porConfirmar ? `<button type="button" class="btn oro chico" data-inc-nc="${i.id}">Confirmar cita</button>` : `<button type="button" class="btn oro chico" data-inc-cit="${i.id}">📲 Enviar citatorio</button>`) : ''}${i.cita?.enviado && !i.cita.resultado && i.cita.fecha < hoy ? `<button type="button" class="btn oro chico" data-inc-res="${i.id}">Anotar cómo fue la cita</button>` : ''}<button type="button" class="btn ${estInc(i) === 'atendido' ? 'linea' : 'oro'} chico" data-inc-at="${i.id}">Seguimiento</button><button type="button" class="btn linea chico" data-hoy-ver="${i.id}">Ver reporte</button></div></div>`;
-  p.innerHTML = `<div class="tarjeta"><h2>Hoy · ${fechaLarga(fISO(hoy))}</h2>
-    <div class="resumen hoy-res"><button type="button" data-ir="hoy-solo" aria-pressed="${!!cvA.hSoloHoy}"><b>${deHoy}</b>reportes de hoy</button><button type="button" data-ir="hoy-hacer"><b>${porHacer.length}</b>por hacer</button><button type="button" data-ir="cv-citas"><b>${citasHoy.length}</b>citas hoy</button><button type="button" data-ir="cv-msj"><b>${msj}</b>mensajes hoy</button></div>
+  p.innerHTML = `<div class="tarjeta"><div class="hoy-dia">
+      <button type="button" class="hoy-flecha" id="hd-ant" aria-label="Día anterior">‹</button>
+      <button type="button" class="hoy-fecha" id="hd-cal" title="Toca para escoger otro día"><span>${nomDia}</span> · ${fechaLarga(fISO(dia))} <small>📅 Cambiar día</small></button>
+      <button type="button" class="hoy-flecha" id="hd-sig" aria-label="Día siguiente" ${esHoy ? 'disabled' : ''}>›</button>
+      ${esHoy ? '' : '<button type="button" class="btn linea chico" id="hd-hoy">Volver a hoy</button>'}</div>
+    <div class="resumen hoy-res"><button type="button" data-ir="hoy-solo" aria-pressed="${verDia}"><b>${deHoy}</b>reportes ${deDia}${pendDia ? `<small class="hoy-pend">${pendDia} con avisos pendientes</small>` : ''}</button><button type="button" data-ir="hoy-hacer"><b>${porHacer.length}</b>por hacer</button><button type="button" data-ir="cv-citas"><b>${citasHoy.length}</b>citas ${deDia}</button><button type="button" data-ir="cv-msj"><b>${msj}</b>mensajes ${deDia}</button></div>
     <div class="fila-btn"><button type="button" class="btn oro" id="cv-nueva">Registrar incidencia</button>${nAvisar() ? `<button type="button" class="btn linea" id="cv-ir-av">📲 Avisos a familias en serie (${nAvisar()})</button>` : ''}<button type="button" class="btn linea" id="cv-ir-lk">🔗 Links del personal</button></div>
     <div class="fila-btn" style="margin:.2rem 0 0"><small class="ayuda" style="align-self:center">Mostrar reportes de:</small>${[['7', 'Última semana'], ['30', 'Último mes'], ['todo', 'Todos']].map(([k, t]) => `<button type="button" class="btn ${(cvA.hRango || '7') === k ? 'oro' : 'linea'} chico" data-hr="${k}">${t}</button>`).join('')}</div></div>
     ${citasHoy.length || proxCitas.length ? `<div class="tarjeta"><h3 style="margin:0 0 .3rem">📅 Citas de esta semana</h3>${[...new Set([...citasHoy, ...proxCitas])].map(i => `<p style="margin:.2rem 0"><b>${i.cita.fecha === hoy ? 'Hoy' : fTab(i.cita.fecha)}, ${hora12(i.cita.hora)}</b> · ${esc(titulo(nomInc(i)))} <small>· ${esc(grpInc(i).replace(/^(\d)/, '$1.° '))} · con ${esc(i.cita.con || '—')}</small> ${i.cita.fecha <= hoy ? `<button type="button" class="btn linea chico" data-inc-res="${i.id}">Anotar cómo fue</button>` : ''}</p>`).join('')}</div>` : ''}
-    ${cvA.hSoloHoy ? `<div class="tarjeta" id="hoy-solo" style="border:2px solid var(--oro, #E3B85C)"><div class="fila-btn" style="justify-content:space-between;align-items:center;margin:0 0 .4rem"><h2 style="margin:0">📋 Reportes de hoy (${deHoy})</h2><button type="button" class="btn linea chico" id="hoy-todos">Ver todos</button></div>
-      ${deHoy ? listaHoy.map(i => tarjeta(i, faltasInc(i).length ? 'rojo' : estInc(i) === 'atendido' ? 'verde' : 'amarillo')).join('') : '<p class="vacio">Hoy no se ha registrado ningún reporte.</p>'}</div>` : ''}
+    ${verDia ? `<div class="tarjeta" id="hoy-solo" style="border:2px solid var(--oro, #E3B85C)"><div class="fila-btn" style="justify-content:space-between;align-items:center;margin:0 0 .4rem"><h2 style="margin:0">📋 Reportes ${deDia} (${deHoy})</h2>
+        <span class="fila-btn" style="margin:0"><button type="button" class="btn ${cvA.hSinEnviar ? 'oro' : 'linea'} chico" id="hoy-sinenv" aria-pressed="${!!cvA.hSinEnviar}">${cvA.hSinEnviar ? '✓ ' : ''}Solo con avisos pendientes${pendDia ? ` (${pendDia})` : ''}</button>${esHoy ? '<button type="button" class="btn linea chico" id="hoy-todos">Ver todos</button>' : ''}</span></div>
+      ${listaHoy.length ? listaHoy.map(i => tarjeta(i, pend(i) ? 'rojo' : estInc(i) === 'atendido' ? 'verde' : 'amarillo')).join('') : `<p class="vacio">${deHoy && cvA.hSinEnviar ? '✅ Todo avisado en este día.' : `No se registró ningún reporte ${deDia}.`}</p>`}</div>` : ''}
     <div class="tarjeta" id="hoy-hacer"><h2 style="margin-bottom:.2rem">🔴 Por hacer (${porHacer.length})</h2><p class="ayuda" style="margin:0 0 .5rem">Reportes a los que todavía les falta algún aviso. Cuando los avisos tienen palomita, el reporte baja solo.</p>
       ${porHacer.length ? porHacer.map(i => tarjeta(i, 'rojo')).join('') : '<p class="vacio">✅ Todo avisado. No hay pendientes.</p>'}</div>
     ${enSeg.length ? `<div class="tarjeta"><h2 style="margin-bottom:.2rem">🟡 Avisados, en seguimiento (${enSeg.length})</h2><p class="ayuda" style="margin:0 0 .5rem">Ya se avisó a todos; falta cerrar el caso con «Seguimiento» cuando quede atendido.</p>${enSeg.map(i => tarjeta(i, 'amarillo')).join('')}</div>` : ''}
@@ -3390,8 +3402,33 @@ function tabHoy() {
   p.querySelectorAll('[data-hr]').forEach(b => b.addEventListener('click', () => { cvA.hRango = b.dataset.hr; tabHoy(); }));
   p.querySelectorAll('[data-ir]').forEach(b => b.addEventListener('click', () => { const t = b.dataset.ir; if (t === 'hoy-hacer') $('#hoy-hacer').scrollIntoView({ behavior: 'smooth' }); else if (t === 'hoy-solo') { cvA.hSoloHoy = !cvA.hSoloHoy; tabHoy(); if (cvA.hSoloHoy) $('#hoy-solo')?.scrollIntoView({ behavior: 'smooth' }); } else { estado.pestana = t; panelDirectivo(); } }));
   $('#hoy-todos')?.addEventListener('click', () => { cvA.hSoloHoy = false; tabHoy(); });
+  const irDia = d => { cvA.hDia = d >= hoy ? null : d; tabHoy(); setTimeout(() => $('#hoy-solo')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); };
+  $('#hd-ant').addEventListener('click', () => irDia(sumarDias(dia, -1)));
+  $('#hd-sig').addEventListener('click', () => irDia(sumarDias(dia, 1)));
+  $('#hd-hoy')?.addEventListener('click', () => { cvA.hDia = null; tabHoy(); });
+  $('#hd-cal').addEventListener('click', () => calendarioDias(dia, irDia));
+  $('#hoy-sinenv')?.addEventListener('click', () => { cvA.hSinEnviar = !cvA.hSinEnviar; tabHoy(); });
   p.querySelectorAll('[data-hoy-ver]').forEach(b => b.addEventListener('click', () => { const id = b.dataset.hoyVer; const ver = () => { const i = (incA.lista || []).find(z => z.id === id); if (!i) return; abrirModal('Reporte', filaInc(i)); ligarBotonesInc($('#modal-cuerpo'), () => { ver(); tabHoy(); }); }; ver(); }));
   ligarBotonesInc(p, () => { cerrarModal(); tabHoy(); });
+}
+
+/* ---------- Calendario para escoger el día de «Hoy»: punto rojo = reportes con avisos pendientes; punto gris = hubo reportes ---------- */
+const DIAS_SEM = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+function calendarioDias(sel, alElegir, mes) {
+  const hoy = hoyISO(); mes = mes || sel.slice(0, 7);
+  const [y, m] = mes.split('-').map(Number), primero = new Date(y, m - 1, 1), nDias = new Date(y, m, 0).getDate();
+  const info = {}; (incA.lista || []).forEach(i => { if (!i.fecha || i.fecha.slice(0, 7) !== mes) return; const o = info[i.fecha] ||= { n: 0, p: 0 }; o.n++; if (faltasInc(i).length) o.p++; });
+  const pad = n => String(n).padStart(2, '0'), mesAnt = m === 1 ? `${y - 1}-12` : `${y}-${pad(m - 1)}`, mesSig = m === 12 ? `${y + 1}-01` : `${y}-${pad(m + 1)}`;
+  let celdas = ''; for (let k = 0; k < (primero.getDay() + 6) % 7; k++) celdas += '<span></span>';
+  for (let d = 1; d <= nDias; d++) {
+    const f = `${y}-${pad(m)}-${pad(d)}`, o = info[f], fut = f > hoy;
+    celdas += `<button type="button" class="cal-dia${f === sel ? ' sel' : ''}${f === hoy ? ' hoy' : ''}" data-cal="${f}" ${fut ? 'disabled' : ''} title="${o ? `${o.n} reporte${o.n === 1 ? '' : 's'}${o.p ? `, ${o.p} con avisos pendientes` : ''}` : ''}">${d}${o ? `<i class="${o.p ? 'p' : 'n'}"></i>` : ''}</button>`;
+  }
+  abrirModal('Escoge un día', `<div class="cal-cab"><button type="button" class="btn linea chico" data-cal-mes="${mesAnt}">‹</button><b>${MESES[m - 1][0].toUpperCase() + MESES[m - 1].slice(1)} ${y}</b><button type="button" class="btn linea chico" data-cal-mes="${mesSig}" ${mesSig > hoy.slice(0, 7) ? 'disabled' : ''}>›</button></div>
+    <div class="cal-grid">${['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(x => `<b>${x}</b>`).join('')}${celdas}</div>
+    <p class="ayuda" style="margin:.6rem 0 0"><i class="cal-pt p"></i> reportes con avisos pendientes · <i class="cal-pt n"></i> reportes ya avisados</p>`);
+  $('#modal-cuerpo').querySelectorAll('[data-cal]').forEach(b => b.addEventListener('click', () => { cerrarModal(); alElegir(b.dataset.cal); }));
+  $('#modal-cuerpo').querySelectorAll('[data-cal-mes]').forEach(b => b.addEventListener('click', () => calendarioDias(sel, alElegir, b.dataset.calMes)));
 }
 
 /* ---------- Por avisar: envío en serie ---------- */

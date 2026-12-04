@@ -711,3 +711,23 @@ body.eia-presentando{overflow:hidden}
 /* Hoy: reportes de hoy y días pendientes */
 .hoy-dias{font-weight:500;color:#8A4B0F}
 .hoy-res button[aria-pressed="true"]{outline:3px solid #E3B85C;outline-offset:2px}
+/* Hoy: selector de día y calendario */
+.hoy-dia{display:flex;align-items:center;gap:.4rem;flex-wrap:wrap;margin:0 0 .6rem}
+.hoy-fecha{font:inherit;font-family:var(--serif,inherit);font-size:1.45rem;font-weight:700;background:none;border:0;border-bottom:2px dashed #E3B85C;padding:.1rem .2rem;cursor:pointer;text-align:left;color:inherit}
+.hoy-fecha small{display:block;font-size:.62em;font-weight:500;color:#8a6d2a;font-family:system-ui,sans-serif}
+.hoy-flecha{font-size:1.6rem;line-height:1;width:2.4rem;height:2.4rem;border-radius:50%;border:1.5px solid #D8C89E;background:#fff;cursor:pointer}
+.hoy-flecha:disabled{opacity:.35;cursor:default}
+.hoy-pend{display:block;color:#b3261e;font-weight:700;font-size:.78em}
+.cal-cab{display:flex;justify-content:space-between;align-items:center;margin:0 0 .5rem;font-size:1.1rem}
+.cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}
+.cal-grid>b{font-size:.8rem;color:#777}
+.cal-dia{position:relative;font:inherit;padding:.55rem 0 .7rem;border:1px solid #E7DFC8;border-radius:10px;background:#fff;cursor:pointer}
+.cal-dia:disabled{opacity:.35;cursor:default}
+.cal-dia.hoy{border-color:#1B2A4A;font-weight:700}
+.cal-dia.sel{background:#1B2A4A;color:#fff}
+.cal-dia i,.cal-pt{display:inline-block;width:7px;height:7px;border-radius:50%}
+.cal-dia i{position:absolute;left:50%;bottom:4px;transform:translateX(-50%)}
+.cal-dia i.p,.cal-pt.p{background:#C62828}.cal-dia i.n,.cal-pt.n{background:#9E9E9E}
+.hoy-dia{display:grid;grid-template-columns:auto 1fr auto;align-items:center}
+.hoy-dia #hd-hoy{grid-column:1/-1;justify-self:start}
+.hoy-fecha{min-width:0;font-size:clamp(1.1rem,4.6vw,1.45rem);text-align:center}
