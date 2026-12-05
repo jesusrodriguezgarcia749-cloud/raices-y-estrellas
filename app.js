@@ -1680,6 +1680,34 @@ function tabReportes() {
   p.querySelectorAll('[data-rep]').forEach(b => b.addEventListener('click', () => abrirReporte(b.dataset.rep)));
 }
 
+/* ---------- Recordatorio personal al maestro que no ha llenado el reporte general ---------- */
+// La familia se cita el día hábil siguiente a la fecha de entrega.
+const habilSig = f => { let d = f; do { d = sumarDias(d, 1); } while ([0, 6].includes(fISO(d).getDay())); return d; };
+const diaNom = f => `${DIAS_SEM[fISO(f).getDay()].toLowerCase()} ${fISO(f).getDate()}`;
+function venceTxt(lim) {
+  if (!lim) return '';
+  const hoy = hoyISO(), fam = habilSig(lim);
+  const v = lim === hoy ? `La entrega es hoy, ${diaNom(lim)}` : lim === sumarDias(hoy, 1) ? `La entrega es mañana, ${diaNom(lim)}` : lim > hoy ? `La entrega es el ${diaNom(lim)}`
+    : lim === sumarDias(hoy, -1) ? `La fecha de entrega venció ayer, ${diaNom(lim)},` : `La fecha de entrega venció el ${diaNom(lim)},`;
+  const f = fam < hoy ? '' : fam === hoy ? ' y la familia se presenta hoy' : fam === sumarDias(hoy, 1) ? ` y la familia se presenta mañana, ${diaNom(fam)}` : ` y la familia se presenta el ${diaNom(fam)}`;
+  return v + f + '.';
+}
+function textoRecordatorio(docente, items) {
+  const r0 = items[0].r, al = r => `*${r.alumno.nombre}*, de ${r.alumno.grado}.° ${r.alumno.grupo}`;
+  const firma = `\n\nGracias.\n${estado.config?.subdirector || 'Subdirección'}`;
+  if (items.length === 1) return `Estimado(a) maestro(a) ${docente}: le solicito por favor el reporte general del alumno(a) ${al(r0)}, en su asignatura de ${items[0].m.materia}. ${venceTxt(r0.limite)} Toma unos dos minutos:\n${urlReporte(r0.id)}${firma}`;
+  return `Estimado(a) maestro(a) ${docente}: le solicito por favor el reporte general de estos ${items.length} alumnos. Cada link abre el reporte; toma unos dos minutos por alumno.\n\n${items.map(({ r, m }) => `• ${al(r)} (${m.materia}). ${venceTxt(r.limite)}\n${urlReporte(r.id)}`).join('\n\n')}${firma}`;
+}
+const recordadoTxt = (r, m) => { const t = (r.recordados || {})[m.id]; return t ? `recordado ${fLoc(t) === hoyISO() ? 'hoy' : fTab(fLoc(t))}` : ''; };
+async function recordarMaestro(docente, items) {
+  await cargarTelPersonal();
+  if (!abrirWA(docente, textoRecordatorio(docente, items))) aviso(`No tengo el WhatsApp de ${docente}: elige su chat. Agrégalo en Familias, «Agenda del personal», para que la próxima vez abra directo.`);
+  const t = new Date().toISOString();
+  for (const { r, m } of items) { (r.recordados ||= {})[m.id] = t; try { await updateDoc(doc(db, 'reportes', r.id), { [`recordados.${m.id}`]: t }); } catch (e) { console.warn(e); } }
+  bitacora('recordatorio de reporte general', `${docente} (${items.length})`);
+}
+const btnRecordar = (k, txt, extra = '') => `<button type="button" class="btn linea chico" data-rec="${esc(k)}">📲 ${txt}</button>${extra ? ` <small style="color:#2E7D4F">✓ ${extra}</small>` : ''}`;
+
 /* Concentrado de todos los reportes abiertos: qué maestros ya llenaron y quién falta, por alumno y por maestro,
    con un solo mensaje (con los links) para el grupo de WhatsApp y versión para imprimir en carta. */
 function pendientesReportes() {
@@ -1703,17 +1731,20 @@ function pendientesReportes() {
       <div style="margin:.35rem 0 0;font-size:.92rem"><span style="color:#2f6b3f">✓ Ya llenaron:</span> ${ok.length ? ok.map(m => esc(`${m.docente} (${m.materia})`)).join('; ') : '—'}</div>
       <div style="font-size:.92rem"><span style="color:#a3362a">✗ Faltan:</span> ${no.length ? no.map(m => esc(`${m.docente} (${m.materia})`)).join('; ') : '¡nadie!'}</div>
       <div style="font-size:.8rem;word-break:break-all;opacity:.75">${esc(urlReporte(r.id))}</div></div>`; }).join('');
-  const tablaMaestros = pend.map(([d, v]) => `<div class="rep-fila" style="display:block"><b>${esc(d)}</b> <small>· le faltan ${v.faltan.length}${v.listos ? `, ya entregó ${v.listos}` : ''}</small>
+  const ultRec = v => v.faltan.map(({ r, m }) => (r.recordados || {})[m.id] || '').sort().pop();
+  const tablaM = conBtn => pend.map(([d, v], k) => `<div class="rep-fila" style="display:block"><b>${esc(d)}</b> <small>· le faltan ${v.faltan.length}${v.listos ? `, ya entregó ${v.listos}` : ''}</small>${conBtn ? ` <span class="fila-btn" style="display:inline-flex;margin:0 0 0 .3rem">${btnRecordar(k, `Recordarle${v.faltan.length > 1 ? ` sus ${v.faltan.length}` : ''}`, ultRec(v) ? `recordado ${fLoc(ultRec(v)) === hoy ? 'hoy' : fTab(fLoc(ultRec(v)))}` : '')}</span>` : ''}
       <ul style="margin:.3rem 0 0 1.1rem;font-size:.92rem">${v.faltan.map(({ r, m }) => `<li>${esc(alum(r))} · ${esc(m.materia)} <span style="word-break:break-all;opacity:.75;font-size:.8rem">${esc(urlReporte(r.id))}</span></li>`).join('')}</ul></div>`).join('')
     + (listos.length ? `<p class="ayuda" style="margin-top:.6rem">✓ Ya entregaron todos sus reportes: ${esc(listos.map(([d]) => d).join('; '))}</p>` : '');
+  const tablaMaestros = tablaM(false);
   const p = $('#panel');
   p.innerHTML = `<div class="fila-btn" style="margin-bottom:.8rem"><button type="button" class="btn linea chico" id="pd-volver">← Todos los reportes</button></div>
   <div class="tarjeta"><h2>¿Quién falta?</h2>
     <p class="ayuda">${A.length} reportes abiertos · ${totH} de ${totM} asignaturas llenas · ${pend.length} ${pend.length === 1 ? 'maestro' : 'maestros'} con pendientes.</p>
     <div class="fila-btn"><button type="button" class="btn oro chico" id="pd-wa">Enviar pendientes por WhatsApp</button><button type="button" class="btn linea chico" id="pd-copiar">Copiar mensaje</button><button type="button" class="btn linea chico" id="pd-imp">Imprimir o guardar PDF</button></div></div>
-  <div class="tarjeta"><h2>Por maestro (lo que le falta)</h2>${tablaMaestros || '<p class="vacio">¡Todos los maestros ya llenaron sus reportes!</p>'}</div>
+  <div class="tarjeta"><h2>Por maestro (lo que le falta)</h2><p class="ayuda">«Recordarle» abre el WhatsApp de ese maestro con un mensaje personal: sus alumnos pendientes, cada uno con su link, cuándo vence y cuándo viene la familia.</p>${tablaM(true) || '<p class="vacio">¡Todos los maestros ya llenaron sus reportes!</p>'}</div>
   <div class="tarjeta"><h2>Por alumno</h2>${tablaAlumnos}</div>`;
   $('#pd-volver').addEventListener('click', () => { tabReportes(); scrollTo(0, 0); });
+  p.querySelectorAll('[data-rec]').forEach(b => b.addEventListener('click', async () => { const [d, v] = pend[+b.dataset.rec]; await recordarMaestro(d, v.faltan); const y = scrollY; pendientesReportes(); scrollTo(0, y); }));
   $('#pd-wa').addEventListener('click', () => open('https://wa.me/?text=' + encodeURIComponent(msj), '_blank', 'noopener'));
   $('#pd-copiar').addEventListener('click', async () => { try { await navigator.clipboard.writeText(msj); aviso('Mensaje copiado. Pégalo en el grupo de maestros.'); } catch { prompt('Copia el mensaje:', msj); } });
   $('#pd-imp').addEventListener('click', () => imprimir(`<div class="hoja-imp"><h2 style="margin:0 0 .2rem">Reporte general del alumno · ¿quién falta?</h2>
@@ -1794,6 +1825,8 @@ function abrirReporte(id) {
 }
 
 // Resumen automático de las respuestas.
+// Reprobada: solo si la calificación es menor de la mínima (el «en riesgo» que marca el maestro se muestra aparte).
+const reprobada = r => r.calificacion != null && r.calificacion !== '' && +r.calificacion < MINIMA_REPORTE;
 function resumenReporte(R, resp) {
   const filas = R.materias.map(m => ({ m, r: resp[m.id] || null }));
   const hechas = filas.filter(f => f.r);
@@ -1833,7 +1866,8 @@ function detalleReporte() {
     <div class="fila-btn"><button type="button" class="btn oro chico" id="rep-wa">Enviar por WhatsApp</button><button type="button" class="btn linea chico" id="rep-copiar">Copiar mensaje</button></div>`
     : '<p class="ayuda">El reporte está cerrado: el link ya no funciona. Si un maestro aún debe llenarlo, vuelve a abrirlo.</p>'}
     <h3 style="margin-top:1rem">Avance: ${S.hechas.length} de ${R.materias.length} asignaturas</h3>
-    <div class="rep-mats">${S.filas.map(f => `<div class="rep-mat${f.r ? ' ok' : ''}">${f.r ? '✓' : '⏳'} <b>${esc(f.m.materia)}</b><small>${esc(f.r?.docente || f.m.docente)}</small></div>`).join('')}</div>
+    <div class="rep-mats">${S.filas.map(f => `<div class="rep-mat${f.r ? ' ok' : ''}">${f.r ? '✓' : '⏳'} <b>${esc(f.m.materia)}</b><small>${esc(f.r?.docente || f.m.docente)}</small>${!f.r && abierto && !/sin docente/i.test(f.m.docente || '') ? `<span style="display:block;margin-top:.2rem">${btnRecordar(f.m.id, 'Recordarle', recordadoTxt(R, f.m))}</span>` : ''}</div>`).join('')}</div>
+    ${abierto && S.hechas.length < R.materias.length ? `<p class="ayuda">«Recordarle» le manda a ese maestro, por WhatsApp y en privado, el link de este alumno con la fecha de entrega y el día que viene la familia.</p>` : ''}
   </div>
 
   <div class="tarjeta">
@@ -1849,8 +1883,9 @@ function detalleReporte() {
     ${S.riesgo.length ? `<p><b>En riesgo:</b> ${S.riesgo.map(f => esc(f.m.materia) + (f.r.calificacion != null ? ` (${f.r.calificacion})` : '')).join(', ')}.</p>` : ''}
     ${S.conductas.length ? `<p><b>Conductas señaladas:</b></p><ul>${S.conductas.map(([c, ms]) => `<li>${esc(c)}: <b>${ms.length}</b> ${ms.length === 1 ? 'asignatura' : 'asignaturas'} <span class="ayuda">(${ms.map(esc).join(', ')})</span></li>`).join('')}</ul>` : '<p>Ningún maestro señaló problemas de conducta.</p>'}
     <div class="tabla-envol"><table class="rep-tabla"><thead><tr><th>Asignatura</th><th>Faltas</th><th>Ret.</th><th>Tareas</th><th>Calif.</th>${OPCIONES_REPORTE.map(o => `<th title="${esc(o.nombre)}">${esc(o.corto)}</th>`).join('')}</tr></thead>
-      <tbody>${S.filas.map(({ m, r }) => r ? `<tr><td>${esc(m.materia)}</td><td>${r.faltas ?? '—'}</td><td>${r.retardos ?? '—'}</td><td>${r.tareasTot ? `${r.tareasEnt ?? 0}/${r.tareasTot}` : '—'}</td><td${r.riesgo || (r.calificacion != null && r.calificacion < MINIMA_REPORTE) ? ' style="color:var(--rojo);font-weight:700"' : ''}>${r.calificacion ?? '—'}${r.riesgo ? ' ⚠' : ''}</td>${OPCIONES_REPORTE.map(o => `<td>${semOp(r[o.id])}</td>`).join('')}</tr>`
-        : `<tr><td>${esc(m.materia)}</td><td colspan="${4 + OPCIONES_REPORTE.length}" class="ayuda">Pendiente</td></tr>`).join('')}</tbody></table></div>
+      <tbody>${S.filas.map(({ m, r }) => r ? `<tr><td>${esc(m.materia)}</td><td>${r.faltas ?? '—'}</td><td>${r.retardos ?? '—'}</td><td>${r.tareasTot ? `${r.tareasEnt ?? 0}/${r.tareasTot}` : '—'}</td><td${reprobada(r) ? ' style="color:var(--rojo);font-weight:700"' : ''}>${r.calificacion ?? '—'}${r.riesgo && !reprobada(r) ? ' <span title="El maestro lo marcó en riesgo de reprobar" style="color:#B7791F;font-size:.8em">⚠</span>' : r.riesgo ? ' ⚠' : ''}</td>${OPCIONES_REPORTE.map(o => `<td>${semOp(r[o.id])}</td>`).join('')}</tr>`
+        : `<tr><td>${esc(m.materia)}</td><td colspan="${4 + OPCIONES_REPORTE.length}" class="ayuda" style="text-align:left">Pendiente · ${esc(m.docente || '')}${abierto && !/sin docente/i.test(m.docente || '') ? ` ${btnRecordar(m.id, 'Recordarle', recordadoTxt(R, m))}` : ''}</td></tr>`).join('')}</tbody></table></div>
+    <p class="ayuda">Calificación en <b style="color:var(--rojo)">rojo</b>: reprobatoria (menor de ${MINIMA_REPORTE}). <span style="color:#B7791F">⚠</span> el maestro lo marcó en riesgo de reprobar.</p>
     <p class="ayuda"><span class="sem n0"></span> bien · <span class="sem n1"></span> regular · <span class="sem n2"></span> requiere atención. Pasa el dedo o el ratón sobre los encabezados para ver el rubro.</p>
     <details><summary><b>Observaciones de los maestros</b></summary>
       ${S.hechas.map(({ m, r }) => TEXTOS_REPORTE.some(t => r[t.id]) ? `<div style="margin:.7rem 0"><b>${esc(m.materia)}</b> <span class="ayuda">· ${esc(r.docente)}</span>${TEXTOS_REPORTE.filter(t => r[t.id]).map(t => `<p style="margin:.2rem 0"><i>${esc(t.nombre)}:</i> ${esc(r[t.id])}</p>`).join('')}</div>` : '').join('') || '<p class="ayuda">Sin observaciones escritas.</p>'}
@@ -1886,6 +1921,7 @@ function detalleReporte() {
   $('#rep-volver').addEventListener('click', () => { soltarReporte(); repA.lista = null; tabReportes(); scrollTo(0, 0); });
   if (abierto) {
     $('#rep-wa').addEventListener('click', () => open('https://wa.me/?text=' + encodeURIComponent(msj), '_blank', 'noopener'));
+    p.querySelectorAll('[data-rec]').forEach(b => b.addEventListener('click', async () => { const m = R.materias.find(x => x.id === b.dataset.rec); if (!m) return; await recordarMaestro(m.docente, [{ r: R, m }]); detalleReporte(); }));
     $('#rep-copiar').addEventListener('click', async () => { try { await navigator.clipboard.writeText(msj); aviso('Mensaje copiado. Pégalo en el grupo de maestros.'); } catch { prompt('Copia el mensaje:', msj); } });
   }
   const form = $('#rep-dir');
@@ -1946,7 +1982,7 @@ function imprimirReporte(R, S, D, lec, inc = null, conf = false) {
     </div>
     <h2>Concentrado por asignatura</h2>
     <table><thead><tr><th>Asignatura</th><th>Docente</th><th>Faltas</th><th>Ret.</th><th>Tareas</th><th>Calif.</th>${OPCIONES_REPORTE.map(o => `<th>${esc(o.corto)}</th>`).join('')}</tr></thead>
-    <tbody>${S.filas.map(({ m, r }) => r ? `<tr><td class="izq">${esc(m.materia)}</td><td class="izq">${esc(r.docente)}</td><td>${txt(r.faltas)}</td><td>${txt(r.retardos)}</td><td>${r.tareasTot ? `${r.tareasEnt ?? 0}/${r.tareasTot}` : '—'}</td><td class="${r.riesgo || (r.calificacion != null && r.calificacion < MINIMA_REPORTE) ? 'riesgo' : ''}">${txt(r.calificacion)}${r.riesgo ? ' *' : ''}</td>${OPCIONES_REPORTE.map(o => `<td>${opT(o, r[o.id])}</td>`).join('')}</tr>`
+    <tbody>${S.filas.map(({ m, r }) => r ? `<tr><td class="izq">${esc(m.materia)}</td><td class="izq">${esc(r.docente)}</td><td>${txt(r.faltas)}</td><td>${txt(r.retardos)}</td><td>${r.tareasTot ? `${r.tareasEnt ?? 0}/${r.tareasTot}` : '—'}</td><td class="${reprobada(r) ? 'riesgo' : ''}">${txt(r.calificacion)}${r.riesgo ? ' *' : ''}</td>${OPCIONES_REPORTE.map(o => `<td>${opT(o, r[o.id])}</td>`).join('')}</tr>`
       : `<tr><td class="izq">${esc(m.materia)}</td><td class="izq">${esc(m.docente)}</td><td colspan="${4 + OPCIONES_REPORTE.length}">Pendiente</td></tr>`).join('')}</tbody></table>
     <p class="rg-ley">✓ bien · ± regular · ✗ requiere atención · * en riesgo de reprobar. ${OPCIONES_REPORTE.map(o => `${o.corto} = ${o.nombre}`).join('; ')}.</p>
     <h2>Conductas señaladas por los docentes</h2>
@@ -3448,19 +3484,32 @@ function todosMensajes() {
 const filaCV = (i, extra = '') => `<div class="rep-fila" style="display:flex;justify-content:space-between;gap:.6rem;align-items:center;flex-wrap:wrap">
   <span><button type="button" class="enlace-al" data-inc-exp="${esc(claveAl(i))}"><b>${esc(titulo(nomInc(i)))}</b></button> <small>· ${esc(grpInc(i).replace(/^(\d)/, '$1.° '))} · ${fCorta(i.fecha)} · ${esc(i.reporta || '—')}</small>${extra}</span>`;
 
-/* ---------- Reportes del día para la Dirección (imprimir, PDF o WhatsApp) ---------- */
-function modeloDia(dia, gsel) {
-  const L = (incA.lista || []).filter(i => i.fecha === dia && (gsel === 'todos' || grpInc(i) === gsel))
-    .sort((a, b) => grpInc(a).localeCompare(grpInc(b)) || (a.hora || '').localeCompare(b.hora || '') || nomInc(a).localeCompare(nomInc(b), 'es'));
+/* ---------- Reportes de un periodo (día, semana, mes, trimestre o ciclo) para la Dirección y los tutores ---------- */
+const TRI_NOM = ['primer', 'segundo', 'tercer'];
+// Trimestres corridos: del primer lunes del trimestre al día antes de que empiece el siguiente.
+const triRango = t => { const ini = SEMANAS.find(x => x.trimestre === t)?.inicio, sig = SEMANAS.find(x => x.trimestre === t + 1)?.inicio; return [ini, sig ? sumarDias(sig, -1) : '2027-07-31']; };
+function periodoDe(tipo, dia, mes) {
+  if (tipo === 'semana') { const l = semanaDe(dia), v = sumarDias(l, 4); return { d: l, h: sumarDias(l, 6), nom: `de la semana del ${fISO(l).getDate()}${l.slice(5, 7) === v.slice(5, 7) ? '' : ` de ${MESES[fISO(l).getMonth()]}`} al ${fechaLarga(fISO(v))}`, archivo: `semana del ${l}` }; }
+  if (tipo === 'mes') { const [y, mo] = mes.split('-').map(Number); return { d: `${mes}-01`, h: `${mes}-31`, nom: `de ${MESES[mo - 1]} de ${y}`, archivo: `${MESES[mo - 1]} ${y}` }; }
+  if (/^tri\d$/.test(tipo)) { const t = +tipo[3], [d, h] = triRango(t); return { d, h, nom: `del ${TRI_NOM[t - 1]} trimestre (ciclo escolar ${CICLO})`, archivo: `trimestre ${t}` }; }
+  if (tipo === 'ciclo') return { d: '', h: '9999', nom: `de todo el ciclo escolar ${CICLO}`, archivo: `ciclo ${CICLO}` };
+  return { d: dia, h: dia, uno: true, nom: `del ${fechaLarga(fISO(dia))}`, archivo: `del ${dia}` };
+}
+const enPer = (i, per) => (i.fecha || '') >= per.d && (i.fecha || '') <= per.h;
+function modeloDia(per, gsel) {
+  const L = (incA.lista || []).filter(i => enPer(i, per) && (gsel === 'todos' || grpInc(i) === gsel))
+    .sort((a, b) => grpInc(a).localeCompare(grpInc(b)) || (a.fecha || '').localeCompare(b.fecha || '') || (a.hora || '').localeCompare(b.hora || '') || nomInc(a).localeCompare(nomInc(b), 'es'));
   const grupos = [...new Set(L.map(grpInc))].map(g => ({ g, G: L.filter(i => grpInc(i) === g) }));
   const T = { n: L.length, al: new Set(L.map(claveAl)).size, gr: grupos.length, fam: L.filter(avisadoInc).length, cit: L.filter(i => i.cita).length, at: L.filter(i => estInc(i) === 'atendido').length, conf: L.filter(esConf).length };
-  return { dia, gsel, L, grupos, T };
+  return { per, dia: per.d, gsel, L, grupos, T };
 }
 const motivoDia = i => esConf(i) ? 'Confidencial' : (i.tipos || []).join('; ') || '—';
 const reportaDia = i => `${i.reporta || '—'}${i.cargoReporta && i.cargoReporta !== 'Docente' ? ` (${i.cargoReporta})` : i.asignatura ? `, ${i.asignatura}` : ''}`;
 const hechosDia = i => esConf(i) ? TXT_CONF : (i.hechos || '').trim() || '—';
 const escuelaDia = i => [estTxt(i), ...anotInc(i).map(a => anotTxt(a))];
-const tituloDia = m => `Reportes del ${fechaLarga(fISO(m.dia))}${m.gsel === 'todos' ? '' : ` · ${gNomInc(m.gsel)}`}`;
+const tituloDia = m => `Reportes ${m.per.nom}${m.gsel === 'todos' ? '' : ` · ${gNomInc(m.gsel)}`}`;
+// Un solo día: la hora; un periodo: la fecha y la hora.
+const cuandoDia = (m, i) => m.per.uno ? (i.hora ? hora12(i.hora) : '—') : `${fTab(i.fecha)}${i.hora ? `, ${hora12(i.hora)}` : ''}`;
 const cifrasDia = T => [[T.n, `reporte${T.n === 1 ? '' : 's'}`], [T.al, `alumno${T.al === 1 ? '' : 's'}`], [T.gr, `grupo${T.gr === 1 ? '' : 's'}`], [T.fam, 'con familia avisada'], [T.cit, `citatorio${T.cit === 1 ? '' : 's'}`], [T.at, `atendido${T.at === 1 ? '' : 's'}`]];
 // Para quién es: el director (todos los grupos) o el tutor de un grupo.
 const paraDia = m => m.tutor ? [TUTORES[m.gsel] || 'Tutor(a) de grupo', `Tutor(a) de ${gNomInc(m.gsel)}`] : [estado.config?.director || 'Dirección', estado.config?.cargoDirector || 'Director'];
@@ -3471,51 +3520,73 @@ function htmlParteDia(m) {
     <div class="rg-datos"><div><small>Para</small>${esc(pN)}, ${esc(pC)}</div><div><small>De</small>${esc(c.subdirector || 'Subdirección')}, ${esc(c.cargoSubdirector || 'Subdirector')}</div><div><small>Fecha de impresión</small>${fCorta(hoyISO())}</div></div>
     <div class="rg-res" style="grid-template-columns:repeat(6,1fr)">${cifrasDia(T).map(([n, t]) => `<div>${t[0].toUpperCase() + t.slice(1)}<b>${n}</b></div>`).join('')}</div>
     ${m.grupos.map(({ g, G }) => `<h2>${gNomInc(g)} · Tutor(a): ${esc(TUTORES[g] || '—')} · ${G.length} reporte${G.length === 1 ? '' : 's'}</h2>
-    <table style="font-size:9.5pt;table-layout:fixed;width:100%"><colgroup><col style="width:9%"><col style="width:15%"><col style="width:15%"><col style="width:13%"><col style="width:26%"><col style="width:22%"></colgroup><thead><tr><th>Hora</th><th>Alumno(a)</th><th>Reporta</th><th>Motivo</th><th>Qué pasó</th><th>Qué ha hecho la escuela</th></tr></thead>
-    <tbody>${G.map(i => `<tr style="break-inside:avoid"><td>${i.hora ? hora12(i.hora) : '—'}</td><td class="izq">${esc(titulo(nomInc(i)))}${i.gravedad === 'grave' ? '<br><b>Grave</b>' : ''}</td><td class="izq">${esc(reportaDia(i))}</td><td class="izq">${esc(motivoDia(i))}</td><td class="izq">${esConf(i) ? `<i>${esc(TXT_CONF)}</i>` : esc(hechosDia(i))}</td><td class="izq">${segInc(i)}</td></tr>`).join('')}</tbody></table>`).join('') || '<p>No se registró ningún reporte este día.</p>'}
+    <table style="font-size:9.5pt;table-layout:fixed;width:100%"><colgroup><col style="width:9%"><col style="width:15%"><col style="width:15%"><col style="width:13%"><col style="width:26%"><col style="width:22%"></colgroup><thead><tr><th>${m.per.uno ? 'Hora' : 'Fecha'}</th><th>Alumno(a)</th><th>Reporta</th><th>Motivo</th><th>Qué pasó</th><th>Qué ha hecho la escuela</th></tr></thead>
+    <tbody>${G.map(i => `<tr style="break-inside:avoid"><td>${cuandoDia(m, i)}</td><td class="izq">${esc(titulo(nomInc(i)))}${i.gravedad === 'grave' ? '<br><b>Grave</b>' : ''}</td><td class="izq">${esc(reportaDia(i))}</td><td class="izq">${esc(motivoDia(i))}</td><td class="izq">${esConf(i) ? `<i>${esc(TXT_CONF)}</i>` : esc(hechosDia(i))}</td><td class="izq">${segInc(i)}</td></tr>`).join('')}</tbody></table>`).join('') || `<p>No se registró ningún reporte ${esc(m.per.uno ? 'este día' : 'en este periodo')}.</p>`}
     ${T.conf ? `<p class="rg-ley">Los reportes confidenciales salen sin los hechos; se tratan en persona con la Subdirección.</p>` : ''}
     <div class="rg-firmas" style="grid-template-columns:repeat(2,1fr);max-width:80%;margin-left:auto;margin-right:auto"><div>${esc(c.subdirector || 'Subdirección')}<br>${esc(c.cargoSubdirector || 'Subdirector')}</div><div>Recibí: ${esc(pN)}<br>${esc(pC)}</div></div>
   </section>`;
 }
 async function pdfParteDia(m) {
-  const d = await DocPDF.crear(true, `Subdirección · Reportes del día · ciclo escolar ${CICLO}`), c = estado.config || {}, [pN, pC] = paraDia(m);
+  const d = await DocPDF.crear(true, `Subdirección · Reportes de alumnos · ciclo escolar ${CICLO}`), c = estado.config || {}, [pN, pC] = paraDia(m);
   d.titulo(tituloDia(m));
   d.parrafo(`Para: ${pN}, ${pC} · De: ${c.subdirector || 'Subdirección'}, ${c.cargoSubdirector || 'Subdirector'}`, 9.5, '#5B4E40');
   d.y -= 4; d.cifras(cifrasDia(m.T).map(([n, t]) => [String(n), t]));
-  if (!m.L.length) d.parrafo('No se registró ningún reporte este día.');
+  if (!m.L.length) d.parrafo(`No se registró ningún reporte ${m.per.uno ? 'este día' : 'en este periodo'}.`);
   m.grupos.forEach(({ g, G }) => {
     d.subtitulo(`${gNomInc(g)} · Tutor(a): ${TUTORES[g] || '—'} · ${G.length} reporte${G.length === 1 ? '' : 's'}`);
-    d.tablaW([{ t: 'Hora', w: 46 }, { t: 'Alumno(a)', w: 104 }, { t: 'Reporta', w: 104 }, { t: 'Motivo', w: 96 }, { t: 'Qué pasó', w: 180 }, { t: 'Qué ha hecho la escuela' }],
-      G.map(i => [i.hora ? hora12(i.hora) : '—', titulo(nomInc(i)) + (i.gravedad === 'grave' ? ' (grave)' : ''), reportaDia(i), motivoDia(i), hechosDia(i), escuelaDia(i).join('. ')]), 8);
+    d.tablaW([{ t: m.per.uno ? 'Hora' : 'Fecha', w: m.per.uno ? 46 : 66 }, { t: 'Alumno(a)', w: 104 }, { t: 'Reporta', w: 104 }, { t: 'Motivo', w: 96 }, { t: 'Qué pasó', w: 180 }, { t: 'Qué ha hecho la escuela' }],
+      G.map(i => [cuandoDia(m, i), titulo(nomInc(i)) + (i.gravedad === 'grave' ? ' (grave)' : ''), reportaDia(i), motivoDia(i), hechosDia(i), escuelaDia(i).join('. ')]), 8);
   });
   if (m.T.conf) d.parrafo('Los reportes confidenciales salen sin los hechos; se tratan en persona con la Subdirección.', 9, '#5B4E40');
   d.firmas(m.tutor ? [[`Recibí: ${pN}`, pC], [c.subdirector || 'Subdirección', c.cargoSubdirector || 'Subdirector']] : null);
   return d.terminar();
 }
 function textoParteDia(m) {
-  const c = estado.config || {}, { T } = m;
-  const cab = `*${tituloDia(m)}*\n\n${m.tutor ? `Maestro(a) ${TUTORES[m.gsel] || ''}: le comparto los reportes de su grupo, ${gNomInc(m.gsel)}, del día. Le pido darles seguimiento y registrarlo en su link.` : `${c.director ? `Maestro ${c.director}: ` : ''}le comparto los reportes de alumnos del día.`} ${cifrasDia(T).filter(([n]) => n).map(([n, t]) => `${n} ${t}`).join(', ') || 'No hubo reportes'}.`;
-  const grupos = m.grupos.map(({ g, G }) => `*${gNomInc(g)}* (tutor(a): ${TUTORES[g] || '—'})\n${G.map(i => `• ${titulo(nomInc(i))}${i.hora ? ` (${hora12(i.hora)})` : ''}. Reporta: ${reportaDia(i)}. Motivo: ${motivoDia(i)}.${esConf(i) ? '' : ` Qué pasó: ${hechosDia(i)}`} Estado: ${estTxt(i)}${avisadoInc(i) ? ', familia avisada' : ''}${i.cita ? `, citatorio para el ${fTab(i.cita.fecha)}` : ''}.`).join('\n')}`).join('\n\n');
-  return `${cab}${grupos ? '\n\n' + grupos : ''}\n\n${c.subdirector || 'Subdirección'}`;
+  const c = estado.config || {}, { T } = m, cuando = m.per.uno ? 'del día' : m.per.nom;
+  const cab = `*${tituloDia(m)}*\n\n${m.tutor ? `Maestro(a) ${TUTORES[m.gsel] || ''}: le comparto los reportes de su grupo, ${gNomInc(m.gsel)}, ${cuando}. Le pido darles seguimiento y registrarlo en su link.` : `${c.director ? `Maestro ${c.director}: ` : ''}le comparto los reportes de alumnos ${cuando}.`} ${cifrasDia(T).filter(([n]) => n).map(([n, t]) => `${n} ${t}`).join(', ') || 'No hubo reportes'}.`;
+  // Con muchos reportes, el mensaje va por alumno (cuántos y de qué); el detalle completo va en el PDF.
+  const corto = T.n > 12;
+  const grupos = m.grupos.map(({ g, G }) => {
+    if (corto) { const por = {}; G.forEach(i => (por[claveAl(i)] ||= []).push(i));
+      return `*${gNomInc(g)}* (tutor(a): ${TUTORES[g] || '—'}), ${G.length} reporte${G.length === 1 ? '' : 's'}\n${Object.values(por).sort((x, y) => y.length - x.length).map(I => `• ${titulo(nomInc(I[0]))}: ${I.length} reporte${I.length === 1 ? '' : 's'} (${[...new Set(I.map(motivoDia))].join('; ')}). ${I.filter(i => estInc(i) !== 'atendido').length ? `${I.filter(i => estInc(i) !== 'atendido').length} sin cerrar` : 'Todos atendidos'}.`).join('\n')}`; }
+    return `*${gNomInc(g)}* (tutor(a): ${TUTORES[g] || '—'})\n${G.map(i => `• ${titulo(nomInc(i))} (${m.per.uno ? (i.hora ? hora12(i.hora) : 'sin hora') : cuandoDia(m, i)}). Reporta: ${reportaDia(i)}. Motivo: ${motivoDia(i)}.${esConf(i) ? '' : ` Qué pasó: ${hechosDia(i)}`} Estado: ${estTxt(i)}${avisadoInc(i) ? ', familia avisada' : ''}${i.cita ? `, citatorio para el ${fTab(i.cita.fecha)}` : ''}.`).join('\n')}`;
+  }).join('\n\n');
+  return `${cab}${grupos ? '\n\n' + grupos : ''}${corto ? '\n\nEl detalle de cada reporte va en el PDF.' : ''}\n\n${c.subdirector || 'Subdirección'}`;
 }
+// Último mes con reportes y los meses del ciclo hasta hoy, para escoger.
 function parteDia(dia) {
-  const gs = [...new Set((incA.lista || []).filter(i => i.fecha === dia).map(grpInc))].sort();
-  abrirModal('Reportes del día: director y tutores', `<p>Reportes del <b>${fechaLarga(fISO(dia))}</b>, con el logo de la escuela: quién reporta, qué pasó y qué ha hecho la escuela, separados por grupo.</p>
-    <div class="campo"><label for="pd-g">Grupos</label><select id="pd-g"><option value="todos">Todos los grupos (${(incA.lista || []).filter(i => i.fecha === dia).length} reportes)</option>${gs.map(g => `<option value="${g}">${gNomInc(g)} (${(incA.lista || []).filter(i => i.fecha === dia && grpInc(i) === g).length})</option>`).join('')}</select></div>
+  const hoy = hoyISO(), triHoy = (SEMANAS.filter(x => x.inicio <= dia).pop() || SEMANAS[0]).trimestre;
+  const meses = MESES_CICLO.filter(x => x <= hoy.slice(0, 7)); if (!meses.includes(hoy.slice(0, 7))) meses.push(hoy.slice(0, 7));
+  const mesNom = x => { const [y, mo] = x.split('-').map(Number); return `${MESES[mo - 1][0].toUpperCase() + MESES[mo - 1].slice(1)} ${y}`; };
+  const st = parteDia.st ||= { tipo: 'dia', mes: dia.slice(0, 7) };
+  const tipos = [['dia', `El día (${fTab(dia)})`], ['semana', 'La semana'], ['mes', 'Un mes'], ...[1, 2, 3].filter(t => t <= triHoy).map(t => [`tri${t}`, `${TRI_NOM[t - 1][0].toUpperCase() + TRI_NOM[t - 1].slice(1)} trimestre`]), ['ciclo', 'Todo el ciclo escolar']];
+  abrirModal('Reportes: director y tutores', `<p>Con el logo de la escuela: quién reporta, qué pasó y qué ha hecho la escuela, separados por grupo.</p>
+    <div class="rp-nums"><div class="campo"><label for="pd-per">¿De cuándo?</label><select id="pd-per">${tipos.map(([k, t]) => `<option value="${k}" ${st.tipo === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+      <div class="campo" id="pd-mes-c"><label for="pd-mes">Mes</label><select id="pd-mes">${meses.map(x => `<option value="${x}" ${st.mes === x ? 'selected' : ''}>${mesNom(x)}</option>`).join('')}</select></div></div>
+    <div id="pd-cuerpo"></div>`);
+  const per = () => periodoDe(st.tipo, dia, st.mes);
+  const pintar = () => {
+    $('#pd-mes-c').hidden = st.tipo !== 'mes';
+    const P = per(), L = (incA.lista || []).filter(i => enPer(i, P)), gs = [...new Set(L.map(grpInc))].sort(), k = P.d + P.h;
+    $('#pd-cuerpo').innerHTML = `<p style="margin:.2rem 0 .5rem"><b>Reportes ${esc(P.nom)}: ${L.length}</b></p>
+    <div class="campo"><label for="pd-g">Grupos</label><select id="pd-g"><option value="todos">Todos los grupos (${L.length} reportes)</option>${gs.map(g => `<option value="${g}">${gNomInc(g)} (${L.filter(i => grpInc(i) === g).length})</option>`).join('')}</select></div>
     <p class="ayuda">🔒 Los reportes confidenciales salen sin los hechos.</p>
     <div class="fila-btn"><button type="button" class="btn oro" id="pd-pdf">📄 Compartir PDF</button><button type="button" class="btn linea" id="pd-imp">🖨️ Imprimir</button><button type="button" class="btn linea" id="pd-wa">💬 Mandar como mensaje de WhatsApp</button></div>
-    <p class="ayuda">«Compartir PDF», en el celular, abre el menú de compartir para mandárselo al director por WhatsApp; en la computadora lo descarga. «Imprimir» también deja guardarlo como PDF.</p>
+    <p class="ayuda">«Compartir PDF», en el celular, abre el menú de compartir para mandárselo al director por WhatsApp; en la computadora lo descarga. «Imprimir» también deja guardarlo como PDF.${L.length > 12 ? ' Con muchos reportes, el mensaje de WhatsApp va resumido por alumno; el detalle completo va en el PDF.' : ''}</p>
     <h3 style="margin:1rem 0 .2rem">👥 A cada tutor, solo su grupo</h3>
     <p class="ayuda" style="margin:0 0 .4rem">El mensaje abre directo el chat del tutor si su número está en la Agenda del personal, y queda en su historial de concentrados.</p>
-    ${gs.map(g => { const n = (incA.lista || []).filter(i => i.fecha === dia && grpInc(i) === g).length; return `<div class="rep-fila" style="display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;align-items:center"><span><b>${gNomInc(g)}</b> <small>· ${esc(TUTORES[g] || 'sin tutor')} · ${n} reporte${n === 1 ? '' : 's'}</small>${tutDiaEnv[dia + g] ? ' <small style="color:#2E7D4F">✓ enviado</small>' : ''}</span><span class="fila-btn" style="margin:0"><button type="button" class="btn oro chico" data-pdt-wa="${g}">💬 WhatsApp</button><button type="button" class="btn linea chico" data-pdt-pdf="${g}">📄 PDF</button></span></div>`; }).join('')}`);
-  const m = () => modeloDia(dia, $('#pd-g').value);
-  const mT = g => ({ ...modeloDia(dia, g), tutor: true });
-  const alTutor = (x, via) => { tutDiaEnv[dia + x.gsel] = true; registrarConc({ gsel: x.gsel, d: dia, h: dia, L: x.L }, via); bitacora(`reportes del día al tutor (${via})`, gNomInc(x.gsel)); };
-  document.querySelectorAll('[data-pdt-wa]').forEach(b => b.addEventListener('click', async () => { const x = mT(b.dataset.pdtWa); await cargarTelPersonal(); abrirWA(TUTORES[x.gsel] || '', textoParteDia(x)); alTutor(x, 'whatsapp'); b.closest('.rep-fila').querySelector('span small').insertAdjacentHTML('afterend', ' <small style="color:#2E7D4F">✓ enviado</small>'); }));
-  document.querySelectorAll('[data-pdt-pdf]').forEach(b => b.addEventListener('click', async () => { const x = mT(b.dataset.pdtPdf); if (await compartirPdfDia(b, x)) alTutor(x, 'pdf'); }));
-  $('#pd-imp').addEventListener('click', () => { const x = m(); cerrarModal(); imprimir(htmlParteDia(x)); bitacora('reportes del día impresos', fTab(dia)); });
-  $('#pd-wa').addEventListener('click', async () => { const x = m(); await cargarTelPersonal(); abrirWA(estado.config?.director || '', textoParteDia(x)); bitacora('reportes del día por WhatsApp', fTab(dia)); });
-  $('#pd-pdf').addEventListener('click', async e => { if (await compartirPdfDia(e.target, m())) bitacora('reportes del día en PDF', fTab(dia)); });
+    ${gs.map(g => { const n = L.filter(i => grpInc(i) === g).length; return `<div class="rep-fila" style="display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;align-items:center"><span><b>${gNomInc(g)}</b> <small>· ${esc(TUTORES[g] || 'sin tutor')} · ${n} reporte${n === 1 ? '' : 's'}</small>${tutDiaEnv[k + g] ? ' <small style="color:#2E7D4F">✓ enviado</small>' : ''}</span><span class="fila-btn" style="margin:0"><button type="button" class="btn oro chico" data-pdt-wa="${g}">💬 WhatsApp</button><button type="button" class="btn linea chico" data-pdt-pdf="${g}">📄 PDF</button></span></div>`; }).join('') || '<p class="vacio">No hay reportes en este periodo.</p>'}`;
+    const m = () => modeloDia(P, $('#pd-g').value), mT = g => ({ ...modeloDia(P, g), tutor: true });
+    const alTutor = (x, via) => { tutDiaEnv[k + x.gsel] = true; registrarConc({ gsel: x.gsel, d: P.d || (x.L[0]?.fecha || hoy), h: P.h === '9999' ? hoy : P.h, L: x.L }, via); bitacora(`reportes ${P.nom} al tutor (${via})`, gNomInc(x.gsel)); };
+    document.querySelectorAll('[data-pdt-wa]').forEach(b => b.addEventListener('click', async () => { const x = mT(b.dataset.pdtWa); await cargarTelPersonal(); abrirWA(TUTORES[x.gsel] || '', textoParteDia(x)); alTutor(x, 'whatsapp'); b.closest('.rep-fila').querySelector('span small').insertAdjacentHTML('afterend', ' <small style="color:#2E7D4F">✓ enviado</small>'); }));
+    document.querySelectorAll('[data-pdt-pdf]').forEach(b => b.addEventListener('click', async () => { const x = mT(b.dataset.pdtPdf); if (await compartirPdfDia(b, x)) alTutor(x, 'pdf'); }));
+    $('#pd-imp').addEventListener('click', () => { const x = m(); cerrarModal(); imprimir(htmlParteDia(x)); bitacora(`reportes ${P.nom} impresos`, x.gsel); });
+    $('#pd-wa').addEventListener('click', async () => { const x = m(); await cargarTelPersonal(); abrirWA(estado.config?.director || '', textoParteDia(x)); bitacora(`reportes ${P.nom} por WhatsApp`, x.gsel); });
+    $('#pd-pdf').addEventListener('click', async e => { if (await compartirPdfDia(e.target, m())) bitacora(`reportes ${P.nom} en PDF`, 'Dirección'); });
+  };
+  $('#pd-per').addEventListener('change', e => { st.tipo = e.target.value; pintar(); });
+  $('#pd-mes').addEventListener('change', e => { st.mes = e.target.value; pintar(); });
+  pintar();
 }
 const tutDiaEnv = {};
 async function compartirPdfDia(b, x) {
@@ -3523,7 +3594,7 @@ async function compartirPdfDia(b, x) {
   const tx = b.textContent; b.disabled = true; b.textContent = 'Generando…'; let ok = false;
   try {
     if (!logoBytes) logoBytes = await fetch('logo-escuela.jpg').then(r => r.ok ? r.arrayBuffer() : null).catch(() => null);
-    const bytes = await pdfParteDia(x), nombre = `Reportes del ${x.dia}${x.gsel === 'todos' ? '' : ' ' + x.gsel}.pdf`;
+    const bytes = await pdfParteDia(x), nombre = `Reportes ${x.per.archivo}${x.gsel === 'todos' ? '' : ' ' + x.gsel}.pdf`;
     const f = new File([bytes], nombre, { type: 'application/pdf' }); ok = true;
     if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f], title: nombre }); } catch (y) { if (y.name !== 'AbortError') descargar(nombre, f); } }
     else { descargar(nombre, f); aviso('PDF descargado. Adjúntalo en WhatsApp o en el correo.'); }
@@ -3574,7 +3645,7 @@ function tabHoy() {
       <button type="button" class="hoy-flecha" id="hd-sig" aria-label="Día siguiente" ${esHoy ? 'disabled' : ''}>›</button>
       ${esHoy ? '' : '<button type="button" class="btn linea chico" id="hd-hoy">Volver a hoy</button>'}</div>
     <div class="resumen hoy-res"><button type="button" data-ir="hoy-solo" aria-pressed="${verDia}"><b>${deHoy}</b>reportes ${deDia}${pendDia ? `<small class="hoy-pend">${pendDia} con avisos pendientes</small>` : ''}</button><button type="button" data-ir="hoy-hacer"><b>${porHacer.length}</b>por hacer</button><button type="button" data-ir="cv-citas"><b>${citasHoy.length}</b>citas ${deDia}</button><button type="button" data-ir="cv-msj"><b>${msj}</b>mensajes ${deDia}</button></div>
-    <div class="fila-btn"><button type="button" class="btn oro" id="cv-nueva">Registrar incidencia</button>${nAvisar() ? `<button type="button" class="btn linea" id="cv-ir-av">📲 Avisos a familias en serie (${nAvisar()})</button>` : ''}<button type="button" class="btn linea" id="cv-ir-lk">🔗 Links del personal</button>${deHoy ? `<button type="button" class="btn linea" id="cv-parte">📄 Reportes ${deDia}: director y tutores</button>` : ''}</div>
+    <div class="fila-btn"><button type="button" class="btn oro" id="cv-nueva">Registrar incidencia</button>${nAvisar() ? `<button type="button" class="btn linea" id="cv-ir-av">📲 Avisos a familias en serie (${nAvisar()})</button>` : ''}<button type="button" class="btn linea" id="cv-ir-lk">🔗 Links del personal</button><button type="button" class="btn linea" id="cv-parte">📄 Reportes: director y tutores</button></div>
     <div class="fila-btn" style="margin:.2rem 0 0"><small class="ayuda" style="align-self:center">Mostrar reportes de:</small>${[['7', 'Última semana'], ['30', 'Último mes'], ['todo', 'Todos']].map(([k, t]) => `<button type="button" class="btn ${(cvA.hRango || '7') === k ? 'oro' : 'linea'} chico" data-hr="${k}">${t}</button>`).join('')}</div></div>
     ${citasHoy.length || proxCitas.length ? `<div class="tarjeta"><h3 style="margin:0 0 .3rem">📅 Citas de esta semana</h3>${[...new Set([...citasHoy, ...proxCitas])].map(i => `<p style="margin:.2rem 0"><b>${i.cita.fecha === hoy ? 'Hoy' : fTab(i.cita.fecha)}, ${hora12(i.cita.hora)}</b> · ${esc(titulo(nomInc(i)))} <small>· ${esc(grpInc(i).replace(/^(\d)/, '$1.° '))} · con ${esc(i.cita.con || '—')}</small> ${i.cita.fecha <= hoy ? `<button type="button" class="btn linea chico" data-inc-res="${i.id}">Anotar cómo fue</button>` : ''}</p>`).join('')}</div>` : ''}
     ${verDia ? `<div class="tarjeta" id="hoy-solo" style="border:2px solid var(--oro, #E3B85C)"><div class="fila-btn" style="justify-content:space-between;align-items:center;margin:0 0 .4rem"><h2 style="margin:0">📋 Reportes ${deDia} (${deHoy})</h2>
