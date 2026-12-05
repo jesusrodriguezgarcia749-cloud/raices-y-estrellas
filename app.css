@@ -766,3 +766,4 @@ body.eia-presentando{overflow:hidden}
 /* Ayuda que se abre solo si se necesita */
 .ayuda-det{margin:.2rem 0 .6rem}
 .ayuda-det summary{cursor:pointer;color:var(--corteza);font-size:.92rem}
+.pd-ult{background:var(--pergamino);border-radius:10px;padding:.4rem .7rem;margin:.3rem 0 .6rem}

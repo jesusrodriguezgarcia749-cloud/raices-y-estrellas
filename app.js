@@ -3274,7 +3274,7 @@ function hojaSemanalInc() {
 // Los reportes confidenciales nunca muestran lo que pasó ni el tipo de falta, en ninguna de las dos.
 const LEY_DOC = 'Este concentrado no incluye lo que pasó en cada reporte, para proteger la privacidad de los alumnos. El reporte completo de cada grupo se entrega únicamente a su tutor(a). Si usted necesita información de algún caso, acuda a la Subdirección.';
 const LEY_TUT = 'Uso exclusivo del tutor(a) de grupo. No se comparte en grupos de WhatsApp ni con alumnos o familias ajenas al caso. Los asuntos confidenciales se tratan personalmente con la Subdirección.';
-const gNomInc = g => `${g[0]}.° «${g.slice(1)}»`;
+const gNomInc = g => g ? `${g[0]}.° «${g.slice(1)}»` : 'Sin grupo';
 const quienInc = i => [i.reporta, i.cargoReporta && i.cargoReporta !== 'Docente' ? i.cargoReporta : '', i.asignatura].filter(Boolean).join(', ') || '—';
 function modeloInc(gsel, d, h) {
   const L = (incA.lista || []).filter(i => i.fecha >= d && i.fecha <= h && (gsel === 'todos' || grpInc(i) === gsel));
@@ -3685,6 +3685,16 @@ function avisosHoyExtra(hoy) {
 /* ---------- Documentos: todo lo que se imprime o se manda a la Dirección y a los tutores ---------- */
 // Registro de envíos mensuales al director (config/envios), para recordarlo en «Hoy».
 async function cargarEnvios() { if (cvA.envios) return cvA.envios; if (cargarEnvios.p) return cargarEnvios.p; return cargarEnvios.p = (async () => { try { const s = await getDoc(doc(db, 'config', 'envios')); cvA.envios = s.exists() ? s.data() : {}; } catch (e) { console.warn(e); cvA.envios = {}; } return cvA.envios; })(); }
+// Cada envío al director (todos los grupos) queda con su rango de fechas, para saber desde dónde sigue el próximo.
+async function marcarEnvioDir(P, via) { const e = await cargarEnvios(), x = { d: P.d || INICIO_CICLO, h: P.h === '9999' ? hoyISO() : P.h, t: new Date().toISOString(), via };
+  e.dir = [x, ...(e.dir || [])].slice(0, 12); try { await setDoc(doc(db, 'config', 'envios'), { dir: e.dir }, { merge: true }); } catch (y) { console.warn(y); } }
+// Último concentrado entregado a cada tutor (se guarda en su link): rango y fecha de envío.
+async function ultimosTutores() {
+  if (cvA.ultTut) return cvA.ultTut; const out = {};
+  await Promise.all(LISTA_GRUPOS.map(async ({ id: g }) => { const lk = linkTutor(g); if (!lk) return;
+    try { const sn = await getDocs(collection(db, 'buzon', lk.id, 'conc')); const L = sn.docs.map(d => d.data()).sort((a, b) => (b.creado || '').localeCompare(a.creado || '')); if (L[0]) out[g] = L[0]; } catch (e) { console.warn(e); } }));
+  return cvA.ultTut = out;
+}
 async function marcarEnvioMes(mes, via) { const e = await cargarEnvios(); (e.mes ||= {})[mes] = { t: new Date().toISOString(), via }; try { await setDoc(doc(db, 'config', 'envios'), { mes: e.mes }, { merge: true }); } catch (x) { console.warn(x); } }
 // Mes que toca mandar: el actual desde el día 25, o el anterior durante la primera semana.
 function mesPorEnviar() { const h = hoyISO(), d = +h.slice(8), m = h.slice(0, 7); if (d >= 25) return m; if (d <= 7) { const x = fISO(m + '-01'); x.setDate(0); return x.toLocaleDateString('en-CA').slice(0, 7); } return null; }
@@ -3745,7 +3755,9 @@ async function respaldoExcel(btn) {
 const TRI_NOM = ['primer', 'segundo', 'tercer'];
 // Trimestres corridos: del primer lunes del trimestre al día antes de que empiece el siguiente.
 const triRango = t => { const ini = SEMANAS.find(x => x.trimestre === t)?.inicio, sig = SEMANAS.find(x => x.trimestre === t + 1)?.inicio; return [ini, sig ? sumarDias(sig, -1) : '2027-07-31']; };
-function periodoDe(tipo, dia, mes) {
+const rangoNom = (d, h) => d === h ? `del ${fechaLarga(fISO(d))}` : `del ${fISO(d).getDate()}${d.slice(0, 4) !== h.slice(0, 4) ? ` de ${MESES[fISO(d).getMonth()]} de ${d.slice(0, 4)}` : d.slice(5, 7) !== h.slice(5, 7) ? ` de ${MESES[fISO(d).getMonth()]}` : ''} al ${fechaLarga(fISO(h))}`;
+function periodoDe(tipo, dia, mes, d = '', h = '') {
+  if (tipo === 'rango') { const a = d || INICIO_CICLO, b = h && h >= a ? h : a; return { d: a, h: b, nom: rangoNom(a, b), archivo: `del ${a} al ${b}` }; }
   if (tipo === 'semana') { const l = semanaDe(dia), v = sumarDias(l, 4); return { d: l, h: sumarDias(l, 6), nom: `de la semana del ${fISO(l).getDate()}${l.slice(5, 7) === v.slice(5, 7) ? '' : ` de ${MESES[fISO(l).getMonth()]}`} al ${fechaLarga(fISO(v))}`, archivo: `semana del ${l}` }; }
   if (tipo === 'mes') { const [y, mo] = mes.split('-').map(Number); return { d: `${mes}-01`, h: `${mes}-31`, nom: `de ${MESES[mo - 1]} de ${y}`, archivo: `${MESES[mo - 1]} ${y}` }; }
   if (/^tri\d$/.test(tipo)) { const t = +tipo[3], [d, h] = triRango(t); return { d, h, nom: `del ${TRI_NOM[t - 1]} trimestre (ciclo escolar ${CICLO})`, archivo: `trimestre ${t}` }; }
@@ -3815,15 +3827,30 @@ function parteDia(dia, pre = null) {
   const hoy = hoyISO(), triHoy = (SEMANAS.filter(x => x.inicio <= dia).pop() || SEMANAS[0]).trimestre;
   const meses = MESES_CICLO.filter(x => x <= hoy.slice(0, 7)); if (!meses.includes(hoy.slice(0, 7))) meses.push(hoy.slice(0, 7));
   const mesNom = x => { const [y, mo] = x.split('-').map(Number); return `${MESES[mo - 1][0].toUpperCase() + MESES[mo - 1].slice(1)} ${y}`; };
-  const st = parteDia.st ||= { tipo: 'dia', mes: dia.slice(0, 7) }; if (pre) Object.assign(st, pre);
-  const tipos = [['dia', `El día (${fTab(dia)})`], ['semana', 'La semana'], ['mes', 'Un mes'], ...[1, 2, 3].filter(t => t <= triHoy).map(t => [`tri${t}`, `${TRI_NOM[t - 1][0].toUpperCase() + TRI_NOM[t - 1].slice(1)} trimestre`]), ['ciclo', 'Todo el ciclo escolar']];
+  const st = parteDia.st ||= { tipo: 'dia', mes: dia.slice(0, 7), d: INICIO_CICLO, h: hoy }; if (pre) Object.assign(st, pre);
+  const tipos = [['dia', `El día (${fTab(dia)})`], ['semana', 'La semana'], ['mes', 'Un mes'], ['rango', 'De una fecha a otra'], ...[1, 2, 3].filter(t => t <= triHoy).map(t => [`tri${t}`, `${TRI_NOM[t - 1][0].toUpperCase() + TRI_NOM[t - 1].slice(1)} trimestre`]), ['ciclo', 'Todo el ciclo escolar']];
   abrirModal('Reportes: director y tutores', `<p>Con el logo de la escuela: quién reporta, qué pasó y qué ha hecho la escuela, separados por grupo.</p>
     <div class="rp-nums"><div class="campo"><label for="pd-per">¿De cuándo?</label><select id="pd-per">${tipos.map(([k, t]) => `<option value="${k}" ${st.tipo === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
       <div class="campo" id="pd-mes-c"><label for="pd-mes">Mes</label><select id="pd-mes">${meses.map(x => `<option value="${x}" ${st.mes === x ? 'selected' : ''}>${mesNom(x)}</option>`).join('')}</select></div></div>
+    <div class="rp-nums" id="pd-rango"><div class="campo"><label for="pd-d">Desde</label><input type="date" id="pd-d" value="${st.d || INICIO_CICLO}" min="${INICIO_CICLO}" max="${hoy}"></div><div class="campo"><label for="pd-h">Hasta</label><input type="date" id="pd-h" value="${st.h || hoy}" min="${INICIO_CICLO}" max="${hoy}"></div></div>
+    <div id="pd-ult" class="pd-ult"></div>
     <div id="pd-cuerpo"></div>`);
-  const per = () => periodoDe(st.tipo, dia, st.mes);
+  const per = () => periodoDe(st.tipo, dia, st.mes, st.d, st.h);
+  // Últimos envíos: al director (config/envios) y a cada tutor (su historial de concentrados).
+  const ult = { dir: null, tut: {} };
+  const pintarUlt = () => {
+    const sig = x => x ? habilSig(x.h) : null, dSig = sig(ult.dir);
+    const hs = Object.values(ult.tut).map(x => x.h).filter(Boolean).sort(), tSig = hs.length ? habilSig(hs[hs.length - 1]) : null;
+    const usar = (k, d) => !d ? '' : d <= hoy ? ` <button type="button" class="btn linea chico" data-pd-sig="${d}">Siguiente: del ${fTab(d)} a hoy</button>` : ` <small>El siguiente empieza el ${diaNom(d)}.</small>`;
+    $('#pd-ult').innerHTML = `<p style="margin:.2rem 0">📬 <b>Último al director:</b> ${ult.dir ? `${esc(rangoNom(ult.dir.d, ult.dir.h))} <small>(enviado el ${fTab(fLoc(ult.dir.t))})</small>${usar('dir', dSig)}` : '<span class="ayuda">todavía no hay envíos registrados.</span>'}</p>
+      <p style="margin:.2rem 0">👥 <b>Último a los tutores:</b> ${hs.length ? `hasta el ${fTab(hs[hs.length - 1])}${hs[0] !== hs[hs.length - 1] ? ` <small>(no todos igual: mira cada grupo abajo)</small>` : ''}${usar('tut', tSig)}` : '<span class="ayuda">todavía no hay envíos registrados.</span>'}</p>`;
+    $('#pd-ult').querySelectorAll('[data-pd-sig]').forEach(b => b.addEventListener('click', () => { st.tipo = 'rango'; st.d = b.dataset.pdSig; st.h = hoy; $('#pd-per').value = 'rango'; $('#pd-d').value = st.d; $('#pd-h').value = st.h; pintar(); }));
+  };
+  cargarEnvios().then(e => { ult.dir = (e.dir || [])[0] || null; pintarUlt(); });
+  ultimosTutores().then(t => { ult.tut = t; pintarUlt(); if (!$('#modal').hidden && $('#pd-cuerpo')) pintar(); });
+  pintarUlt();
   const pintar = () => {
-    $('#pd-mes-c').hidden = st.tipo !== 'mes';
+    $('#pd-mes-c').hidden = st.tipo !== 'mes'; $('#pd-rango').hidden = st.tipo !== 'rango';
     const P = per(), L = (incA.lista || []).filter(i => enPer(i, P)), gs = [...new Set(L.map(grpInc))].sort(), k = P.d + P.h;
     $('#pd-cuerpo').innerHTML = `<p style="margin:.2rem 0 .5rem"><b>Reportes ${esc(P.nom)}: ${L.length}</b></p>
     <div class="campo"><label for="pd-g">Grupos</label><select id="pd-g"><option value="todos">Todos los grupos (${L.length} reportes)</option>${gs.map(g => `<option value="${g}">${gNomInc(g)} (${L.filter(i => grpInc(i) === g).length})</option>`).join('')}</select></div>
@@ -3832,19 +3859,21 @@ function parteDia(dia, pre = null) {
     <p class="ayuda">«Compartir PDF», en el celular, abre el menú de compartir para mandárselo al director por WhatsApp; en la computadora lo descarga. «Imprimir» también deja guardarlo como PDF.${L.length > 12 ? ' Con muchos reportes, el mensaje de WhatsApp va resumido por alumno; el detalle completo va en el PDF.' : ''}</p>
     <h3 style="margin:1rem 0 .2rem">👥 A cada tutor, solo su grupo</h3>
     <p class="ayuda" style="margin:0 0 .4rem">El mensaje abre directo el chat del tutor si su número está en la Agenda del personal, y queda en su historial de concentrados.</p>
-    ${gs.map(g => { const n = L.filter(i => grpInc(i) === g).length; return `<div class="rep-fila" style="display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;align-items:center"><span><b>${gNomInc(g)}</b> <small>· ${esc(TUTORES[g] || 'sin tutor')} · ${n} reporte${n === 1 ? '' : 's'}</small>${tutDiaEnv[k + g] ? ' <small style="color:#2E7D4F">✓ enviado</small>' : ''}</span><span class="fila-btn" style="margin:0"><button type="button" class="btn oro chico" data-pdt-wa="${g}">💬 WhatsApp</button><button type="button" class="btn linea chico" data-pdt-pdf="${g}">📄 PDF</button></span></div>`; }).join('') || '<p class="vacio">No hay reportes en este periodo.</p>'}`;
+    ${gs.filter(Boolean).map(g => { const n = L.filter(i => grpInc(i) === g).length; return `<div class="rep-fila" style="display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;align-items:center"><span><b>${gNomInc(g)}</b> <small>· ${esc(TUTORES[g] || 'sin tutor')} · ${n} reporte${n === 1 ? '' : 's'}</small>${tutDiaEnv[k + g] ? ' <small style="color:#2E7D4F">✓ enviado</small>' : ''}${ult.tut[g] ? `<br><small class="ayuda">Último que se le mandó: ${esc(rangoNom(ult.tut[g].d, ult.tut[g].h))} (el ${fTab(fLoc(ult.tut[g].creado))})</small>` : ''}</span><span class="fila-btn" style="margin:0"><button type="button" class="btn oro chico" data-pdt-wa="${g}">💬 WhatsApp</button><button type="button" class="btn linea chico" data-pdt-pdf="${g}">📄 PDF</button></span></div>`; }).join('') || '<p class="vacio">No hay reportes en este periodo.</p>'}`;
     const m = () => modeloDia(P, $('#pd-g').value), mT = g => ({ ...modeloDia(P, g), tutor: true });
-    const alTutor = (x, via) => { tutDiaEnv[k + x.gsel] = true; registrarConc({ gsel: x.gsel, d: P.d || (x.L[0]?.fecha || hoy), h: P.h === '9999' ? hoy : P.h, L: x.L }, via); bitacora(`reportes ${P.nom} al tutor (${via})`, gNomInc(x.gsel)); };
+    const alTutor = (x, via) => { tutDiaEnv[k + x.gsel] = true; ult.tut[x.gsel] = { d: P.d || INICIO_CICLO, h: P.h === '9999' ? hoy : P.h, creado: new Date().toISOString() }; cvA.ultTut = ult.tut; pintarUlt(); registrarConc({ gsel: x.gsel, d: P.d || (x.L[0]?.fecha || hoy), h: P.h === '9999' ? hoy : P.h, L: x.L }, via); bitacora(`reportes ${P.nom} al tutor (${via})`, gNomInc(x.gsel)); };
     document.querySelectorAll('[data-pdt-wa]').forEach(b => b.addEventListener('click', async () => { const x = mT(b.dataset.pdtWa); await cargarTelPersonal(); abrirWA(TUTORES[x.gsel] || '', textoParteDia(x)); alTutor(x, 'whatsapp'); b.closest('.rep-fila').querySelector('span small').insertAdjacentHTML('afterend', ' <small style="color:#2E7D4F">✓ enviado</small>'); }));
     document.querySelectorAll('[data-pdt-pdf]').forEach(b => b.addEventListener('click', async () => { const x = mT(b.dataset.pdtPdf); if (await compartirPdfDia(b, x)) alTutor(x, 'pdf'); }));
     // Si es el mes completo de todos los grupos, queda registrado como «enviado al director» (para el recordatorio de Hoy).
-    const alDir = (x, via) => { if (st.tipo === 'mes' && x.gsel === 'todos') marcarEnvioMes(st.mes, via); };
+    const alDir = (x, via) => { if (x.gsel !== 'todos') return; if (st.tipo === 'mes') marcarEnvioMes(st.mes, via); marcarEnvioDir(P, via).then(() => { ult.dir = cvA.envios.dir[0]; pintarUlt(); }); };
     $('#pd-imp').addEventListener('click', () => { const x = m(); cerrarModal(); imprimir(htmlParteDia(x)); bitacora(`reportes ${P.nom} impresos`, x.gsel); alDir(x, 'impreso'); });
     $('#pd-wa').addEventListener('click', async () => { const x = m(); await cargarTelPersonal(); abrirWA(estado.config?.director || '', textoParteDia(x)); bitacora(`reportes ${P.nom} por WhatsApp`, x.gsel); alDir(x, 'whatsapp'); });
     $('#pd-pdf').addEventListener('click', async e => { const x = m(); if (await compartirPdfDia(e.target, x)) { bitacora(`reportes ${P.nom} en PDF`, 'Dirección'); alDir(x, 'pdf'); } });
   };
   $('#pd-per').addEventListener('change', e => { st.tipo = e.target.value; pintar(); });
   $('#pd-mes').addEventListener('change', e => { st.mes = e.target.value; pintar(); });
+  $('#pd-d').addEventListener('change', e => { st.d = e.target.value; pintar(); });
+  $('#pd-h').addEventListener('change', e => { st.h = e.target.value; pintar(); });
   pintar();
 }
 const tutDiaEnv = {};
@@ -4180,7 +4209,7 @@ function ligarAvisoReglas(p) {
 }
 // Historial de concentrados del tutor.
 async function registrarConc(m, via) {
-  const g = m.gsel, lk = linkTutor(g);
+  const g = m.gsel, lk = linkTutor(g); cvA.ultTut = null;
   if (!lk) { aviso(`El tutor de ${gNomInc(g)} no tiene link personal: el concentrado no queda en el historial. Créalo en «Links del personal».`, true); return; }
   const t = new Date().toISOString();
   try { await addDoc(collection(db, 'buzon', lk.id, 'conc'), { g, d: m.d, h: m.h, ids: m.L.map(i => i.id), n: m.L.length, al: new Set(m.L.map(claveAl)).size, creado: t, via, entregado: via !== 'imprimir' ? t : '', enterado: '' }); }
