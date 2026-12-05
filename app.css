@@ -735,3 +735,34 @@ body.eia-presentando{overflow:hidden}
 .tp-fila small{display:block;color:#7a6a45;font-size:.8em}
 .tp-fila input{width:100%}
 .tp-ok{color:#2E7D4F;font-style:normal;font-weight:700}
+/* Buscador de alumnos (arriba de las pestañas y en Expediente) */
+.cv-buscar{position:relative;margin:.2rem 0 .6rem}
+.cv-buscar input{width:100%;padding:.55rem .8rem;border:1.5px solid var(--linea);border-radius:12px;background:var(--papel)}
+.busq-lista{display:grid;gap:.35rem;margin-top:.5rem}
+.busq-flota{position:absolute;left:0;right:0;top:100%;z-index:30;background:var(--papel);border:1.5px solid var(--linea);border-radius:12px;padding:.4rem;box-shadow:0 10px 24px rgba(22,33,63,.18);max-height:60vh;overflow:auto;margin-top:.25rem}
+.busq-fila{display:flex;justify-content:space-between;gap:.6rem;flex-wrap:wrap;text-align:left;padding:.5rem .7rem;border:1px solid var(--linea);border-radius:10px;background:#fff;cursor:pointer}
+.busq-fila:hover,.busq-fila:focus{border-color:var(--oro);background:#FFF7E3}
+.busq-fila span{color:var(--tinta2);font-size:.9rem}
+/* Expediente del alumno */
+.exp-cab h2{font-size:1.6rem}
+.al-fam{margin:.4rem 0 0;padding:.45rem .7rem;border-radius:10px;background:var(--pergamino)}
+.resumen>div.mal b{color:var(--rojo)}
+.al-hist{list-style:none;margin:0;padding:0}
+.al-hist li{display:grid;grid-template-columns:5.6rem 1.6rem 1fr;gap:.4rem;padding:.45rem 0;border-bottom:1px solid #EFE6CF;align-items:start}
+.al-hist .al-f{color:var(--tinta2);font-size:.88rem}
+.al-hist small{color:var(--tinta2)}
+/* Personal */
+.per-ficha{padding:.8rem 1rem;margin-bottom:.6rem}
+.per-cab b{font-size:1.08rem}
+.per-mats{margin:.25rem 0;color:var(--tinta2);font-size:.92rem}
+.per-fila{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;margin-top:.3rem}
+.per-fila input{width:11rem}
+.per-link{font-size:.9rem}
+.per-guardar{position:sticky;bottom:0;z-index:20;display:flex;justify-content:space-between;align-items:center;gap:.6rem;flex-wrap:wrap;background:var(--papel);border:1.5px solid var(--linea);border-radius:14px;padding:.6rem .9rem;box-shadow:0 -6px 18px rgba(22,33,63,.1);margin-top:.6rem}
+/* Documentos */
+.docs-rejilla{display:grid;grid-template-columns:repeat(auto-fill,minmax(16rem,1fr));gap:.8rem}
+.doc-tar{margin:0;display:flex;flex-direction:column}
+.doc-tar button{margin-top:auto;align-self:flex-start}
+/* Ayuda que se abre solo si se necesita */
+.ayuda-det{margin:.2rem 0 .6rem}
+.ayuda-det summary{cursor:pointer;color:var(--corteza);font-size:.92rem}
