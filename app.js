@@ -1866,7 +1866,7 @@ function detalleReporte() {
     <div class="fila-btn"><button type="button" class="btn oro chico" id="rep-wa">Enviar por WhatsApp</button><button type="button" class="btn linea chico" id="rep-copiar">Copiar mensaje</button></div>`
     : '<p class="ayuda">El reporte está cerrado: el link ya no funciona. Si un maestro aún debe llenarlo, vuelve a abrirlo.</p>'}
     <h3 style="margin-top:1rem">Avance: ${S.hechas.length} de ${R.materias.length} asignaturas</h3>
-    <div class="rep-mats">${S.filas.map(f => `<div class="rep-mat${f.r ? ' ok' : ''}">${f.r ? '✓' : '⏳'} <b>${esc(f.m.materia)}</b><small>${esc(f.r?.docente || f.m.docente)}</small>${!f.r && abierto && !/sin docente/i.test(f.m.docente || '') ? `<span style="display:block;margin-top:.2rem">${btnRecordar(f.m.id, 'Recordarle', recordadoTxt(R, f.m))}</span>` : ''}</div>`).join('')}</div>
+    <div class="rep-mats">${S.filas.map(f => `<div class="rep-mat${f.r ? ' ok' : ''}">${f.r ? '✓' : '⏳'} <b>${esc(f.m.materia)}</b><small>${esc(f.r?.docente || f.m.docente)}</small>${!f.r && abierto && !/sin docente/i.test(f.m.docente || '') ? `<span style="display:block;margin-top:.2rem">${btnRecordar(f.m.id, 'Recordarle', recordadoTxt(R, f.m))}</span>` : ''}${!f.r && abierto && /sin docente/i.test(f.m.docente || '') ? `<span style="display:block;margin-top:.2rem"><button type="button" class="btn linea chico" data-asig="${esc(f.m.materia)}">👤 Asignar maestro</button></span>` : ''}</div>`).join('')}</div>
     ${abierto && S.hechas.length < R.materias.length ? `<p class="ayuda">«Recordarle» le manda a ese maestro, por WhatsApp y en privado, el link de este alumno con la fecha de entrega y el día que viene la familia.</p>` : ''}
   </div>
 
@@ -1921,6 +1921,7 @@ function detalleReporte() {
   $('#rep-volver').addEventListener('click', () => { soltarReporte(); repA.lista = null; tabReportes(); scrollTo(0, 0); });
   if (abierto) {
     $('#rep-wa').addEventListener('click', () => open('https://wa.me/?text=' + encodeURIComponent(msj), '_blank', 'noopener'));
+    p.querySelectorAll('[data-asig]').forEach(b => b.addEventListener('click', () => editarPlantilla(b.dataset.asig)));
     p.querySelectorAll('[data-rec]').forEach(b => b.addEventListener('click', async () => { const m = R.materias.find(x => x.id === b.dataset.rec); if (!m) return; await recordarMaestro(m.docente, [{ r: R, m }]); detalleReporte(); }));
     $('#rep-copiar').addEventListener('click', async () => { try { await navigator.clipboard.writeText(msj); aviso('Mensaje copiado. Pégalo en el grupo de maestros.'); } catch { prompt('Copia el mensaje:', msj); } });
   }
@@ -1998,13 +1999,22 @@ function imprimirReporte(R, S, D, lec, inc = null, conf = false) {
   </section>`);
 }
 
-function editarPlantilla() {
+function editarPlantilla(matIni) {
   cargarPlantilla().then(plant => {
-    let g = LISTA_GRUPOS[0].id; const copia = JSON.parse(JSON.stringify(plant));
+    let g = LISTA_GRUPOS[0].id; const copia = JSON.parse(JSON.stringify(plant)), pl = { mat: typeof matIni === 'string' ? matIni : 'Español', abrir: true };
     const pintar = () => {
-      $('#modal-cuerpo').innerHTML = `<p class="ayuda">Asignaturas y maestros de cada grupo, tomados del Horario General Oficial 2026-2027. Corrige aquí cuando cambie un maestro (por ejemplo, cuando llegue el de Español). Lo que cambies se usa en los reportes nuevos.</p>
+      const mats = [...new Set(Object.values(copia).flat().map(m => m.materia).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+      const docs = [...new Set([...nombresPersonal(), ...Object.values(copia).flat().map(m => m.docente)].filter(n => n && !/sin docente/i.test(n)))].sort((a, b) => a.localeCompare(b, 'es'));
+      $('#modal-cuerpo').innerHTML = `<datalist id="pl-docs">${docs.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+        <details class="tarjeta" style="margin:0 0 .8rem" ${pl.abrir ? 'open' : ''}><summary><b>🔁 Cambiar el maestro de una asignatura en varios grupos</b></summary>
+          <p class="ayuda">Por ejemplo, cuando llega la maestra de Español: escoge la asignatura, escribe su nombre (te sugiere los que ya están en la plataforma) y marca sus grupos.</p>
+          <div class="rp-nums"><div class="campo"><label for="pl-cm">Asignatura</label><select id="pl-cm">${mats.map(x => `<option ${pl.mat === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
+            <div class="campo"><label for="pl-cd">Nuevo maestro(a)</label><input id="pl-cd" list="pl-docs" value="${esc(pl.doc || '')}" placeholder="Escribe el nombre"></div></div>
+          <div id="pl-cg"></div>
+          <div class="fila-btn"><button type="button" class="btn oro chico" id="pl-cok">Poner en los grupos marcados</button></div></details>
+        <p class="ayuda">Asignaturas y maestros de cada grupo, tomados del Horario General Oficial 2026-2027. Corrige aquí cuando cambie un maestro. Al guardar, el cambio se usa en los reportes nuevos <b>y en los reportes abiertos</b> en las asignaturas que todavía no se llenan.</p>
         <div class="grupos" role="group" aria-label="Grupos">${LISTA_GRUPOS.map(x => `<button type="button" class="grupo g${x.grado}" data-pg="${x.id}" aria-pressed="${g === x.id}"><b>${x.grado}.° ${x.grupo}</b></button>`).join('')}</div>
-        <div id="pl-filas" style="margin-top:.8rem">${(copia[g] || []).map((m, i) => `<div class="plant-fila"><input data-pm="${i}" value="${esc(m.materia)}" aria-label="Asignatura"><input data-pd="${i}" value="${esc(m.docente)}" aria-label="Docente"><button type="button" class="btn peligro chico" data-px="${i}" aria-label="Quitar">×</button></div>`).join('')}</div>
+        <div id="pl-filas" style="margin-top:.8rem">${(copia[g] || []).map((m, i) => `<div class="plant-fila"><input data-pm="${i}" value="${esc(m.materia)}" aria-label="Asignatura"><input data-pd="${i}" list="pl-docs" value="${esc(m.docente)}" aria-label="Docente"><button type="button" class="btn peligro chico" data-px="${i}" aria-label="Quitar">×</button></div>`).join('')}</div>
         <div class="fila-btn" style="margin-top:.6rem"><button type="button" class="btn linea chico" id="pl-mas">+ Agregar asignatura</button><button type="button" class="btn linea chico" id="pl-reset">Restaurar el horario oficial de este grupo</button></div>
         <div class="fila-btn" style="margin-top:1rem"><button type="button" class="btn oro" id="pl-guardar">Guardar cambios</button></div>`;
       const leer = () => { copia[g] = [...document.querySelectorAll('[data-pm]')].map((x, i) => ({ materia: x.value.trim(), docente: document.querySelector(`[data-pd="${i}"]`).value.trim() })); };
@@ -2012,10 +2022,30 @@ function editarPlantilla() {
       document.querySelectorAll('[data-px]').forEach(b => b.addEventListener('click', () => { leer(); copia[g].splice(+b.dataset.px, 1); pintar(); }));
       $('#pl-mas').addEventListener('click', () => { leer(); (copia[g] = copia[g] || []).push({ materia: '', docente: '' }); pintar(); document.querySelector(`[data-pm="${copia[g].length - 1}"]`).focus(); });
       $('#pl-reset').addEventListener('click', () => { copia[g] = plantillaBase()[g]; pintar(); });
-      $('#pl-guardar').addEventListener('click', async () => {
-        leer(); Object.keys(copia).forEach(k => { copia[k] = copia[k].filter(m => m.materia); });
-        try { await setDoc(doc(db, 'config', 'plantilla'), { grupos: copia, actualizado: serverTimestamp() }); repA.plantilla = copia; bitacora('maestros por grupo actualizados', ''); cerrarModal(); aviso('Guardado.'); }
-        catch (x) { console.error(x); aviso('No se pudo guardar. Revisa la conexión.', true); }
+      // Cambio en varios grupos: se marcan solos los grupos donde la asignatura no tiene maestro.
+      const pintarCG = () => { const mat = $('#pl-cm').value; pl.mat = mat;
+        $('#pl-cg').innerHTML = LISTA_GRUPOS.filter(x => (copia[x.id] || []).some(m => m.materia === mat)).map(x => { const d = copia[x.id].find(m => m.materia === mat).docente; return `<label class="check"><input type="checkbox" data-cg="${x.id}" ${/sin docente/i.test(d) || !d ? 'checked' : ''}> <b>${x.grado}.° ${x.grupo}</b> <small>· ahora: ${esc(d || 'sin maestro')}</small></label>`; }).join(''); };
+      $('#pl-cm').addEventListener('change', pintarCG); pintarCG();
+      $('#modal-cuerpo details').addEventListener('toggle', e => { pl.abrir = e.target.open; });
+      $('#pl-cok').addEventListener('click', () => { leer(); const mat = $('#pl-cm').value, d = $('#pl-cd').value.trim(), gs = [...document.querySelectorAll('[data-cg]:checked')].map(x => x.dataset.cg);
+        if (!d) { aviso('Escribe el nombre del maestro.', true); return; } if (!gs.length) { aviso('Marca al menos un grupo.', true); return; }
+        gs.forEach(k => copia[k].forEach(m => { if (m.materia === mat) m.docente = d; })); pl.doc = d; pintar();
+        aviso(`Listo: ${d} quedó en ${mat} de ${gs.length} grupo${gs.length === 1 ? '' : 's'}. Toca «Guardar cambios» para que quede.`); });
+      $('#pl-guardar').addEventListener('click', async e => {
+        leer(); Object.keys(copia).forEach(k => { copia[k] = copia[k].filter(m => m.materia); }); e.target.disabled = true;
+        try { await setDoc(doc(db, 'config', 'plantilla'), { grupos: copia, actualizado: serverTimestamp() }); repA.plantilla = copia; bitacora('maestros por grupo actualizados', ''); }
+        catch (x) { console.error(x); aviso('No se pudo guardar. Revisa la conexión.', true); return; }
+        // Reportes abiertos: las asignaturas que nadie ha llenado toman el maestro nuevo.
+        let nRep = 0;
+        try { if (!repA.lista) await cargarReportes();
+          for (const r of (repA.lista || []).filter(x => x.estado === 'abierto')) {
+            const P = copia[`${r.alumno.grado}${r.alumno.grupo}`] || []; let cambio = false;
+            const mats = r.materias.map(m => { const n = P.find(x => x.materia === m.materia); if (n && n.docente && n.docente !== m.docente && !(r.enviados || {})[m.id]) { cambio = true; return { ...m, docente: n.docente }; } return m; });
+            if (cambio) { await updateDoc(doc(db, 'reportes', r.id), { materias: mats }); r.materias = mats; if (repA.R?.id === r.id) repA.R.materias = mats; nRep++; }
+          }
+        } catch (x) { console.error(x); aviso('Se guardaron los maestros, pero no se pudieron actualizar los reportes abiertos.', true); }
+        cerrarModal(); aviso(nRep ? `Guardado. También se actualizaron ${nRep} reporte${nRep === 1 ? '' : 's'} abierto${nRep === 1 ? '' : 's'}.` : 'Guardado.');
+        if (estado.pestana === 'reportes') { if (repA.abierto) detalleReporte(); else tabReportes(); }
       });
     };
     abrirModal('Maestros por grupo', ''); pintar();
