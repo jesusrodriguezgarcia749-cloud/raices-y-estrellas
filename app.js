@@ -2740,10 +2740,17 @@ function cajaCita(i) {
 }
 function avisoTutorTxt(i) {
   const g = grpInc(i);
+  if (reportaEsTutor(i)) {
+    const q = [i.avisoFam && 'la escuela ya informó a la familia', i.cita?.enviado && `se citó a la familia para el ${fTab(i.cita.fecha)} a las ${hora12(i.cita.hora)}`, estInc(i) === 'atendido' && 'el caso ya quedó atendido'].filter(Boolean);
+    const qq = q.length ? q.length > 1 ? q.slice(0, -1).join(', ') + ' y ' + q[q.length - 1] : q[0] : 'la Subdirección ya lo recibió';
+    return `Maestro(a) ${TUTORES[g]}: sobre el reporte que usted hizo de su alumno(a) ${titulo(nomInc(i))}, de ${g.replace(/^(\d)/, '$1.° ')}, del ${fCorta(i.fecha)}: ${qq}. Gracias por reportarlo.\n\nComo tutor(a) del grupo, le pido darle seguimiento y, si es necesario, citar a la familia. La Subdirección queda a sus órdenes.`;
+  }
   return `Maestro(a) ${TUTORES[g] || ''}: le informo que ${i.reporta || 'el personal de la escuela'}${i.cargoReporta && i.cargoReporta !== 'Docente' ? ` (${i.cargoReporta})` : ''} reportó una incidencia de su alumno(a) ${titulo(nomInc(i))}, de ${g.replace(/^(\d)/, '$1.° ')}, el ${fCorta(i.fecha)}${i.asignatura ? ` (${i.asignatura})` : ''}:\n\n${esConf(i) ? 'Es un asunto confidencial; lo platicamos en persona.' : i.hechos}\n\nComo tutor(a) del grupo, le pido darle seguimiento y, si es necesario, citar a la familia. La Subdirección queda a sus órdenes.`;
 }
 // ¿Quién reportó es alguien distinto de la Subdirección? Entonces se le puede avisar cómo va.
-const reportaExterno = i => !!(i.reporta && i.cargoReporta !== 'Subdirección' && i.reporta !== (estado.config?.subdirector || ''));
+// Si quien reportó es el mismo tutor del grupo, no hay un segundo aviso: el de «tutor» ya le dice cómo va su reporte.
+const reportaEsTutor = i => !!(i.reporta && TUTORES[grpInc(i)] && mismaPersona(i.reporta, TUTORES[grpInc(i)]));
+const reportaExterno = i => !!(i.reporta && i.cargoReporta !== 'Subdirección' && i.reporta !== (estado.config?.subdirector || '') && !reportaEsTutor(i));
 // Los tres avisos de cada reporte, con su palomita: familia, tutor y quien reportó.
 function avisosInc(i) {
   const g = grpInc(i), tut = TUTORES[g], f = iso => fTab(fLoc(iso));
@@ -2751,7 +2758,7 @@ function avisosInc(i) {
   const fam = i.noAvisar ? '<span class="aviso-pill na">Familia: no requiere aviso</span>'
     : pill(avisadoInc(i), `data-inc-fam="${i.id}"`, `Familia · ${f(i.avisoFam || i.cita?.enviado)}`, 'Avisar a la familia');
   const nT = tut ? esc(tut.split(' ').slice(0, 2).join(' ')) : '', nR = reportaExterno(i) ? esc(titulo(i.reporta.split(' ')[0])) : '';
-  const tu = tut ? pill(!!i.avisoTutor, `data-inc-tut="${i.id}" title="Tutor de ${esc(g.replace(/^(\d)/, '$1.° '))}: ${esc(tut)}"`, `Tutor ${nT} · ${i.avisoTutor ? f(i.avisoTutor) : ''}`, `Avisar al tutor: ${nT}${i.atiende === 'tutor' ? ' (turnado)' : ''}`, i.atiende === 'tutor' || i.avisoTutor ? '' : ' opc') : '';
+  const tu = tut ? pill(!!i.avisoTutor, `data-inc-tut="${i.id}" title="Tutor de ${esc(g.replace(/^(\d)/, '$1.° '))}: ${esc(tut)}"`, `Tutor ${nT} · ${i.avisoTutor ? f(i.avisoTutor) : ''}`, `Avisar al tutor: ${nT}${reportaEsTutor(i) ? ' (también reportó)' : i.atiende === 'tutor' ? ' (turnado)' : ''}`, i.atiende === 'tutor' || i.avisoTutor ? '' : ' opc') : '';
   const rp = reportaExterno(i) ? pill(!!i.avisoReporta, `data-inc-rep="${i.id}"`, `${nR} · ${i.avisoReporta ? f(i.avisoReporta) : ''}`, `Avisar a ${nR}`, avisadoInc(i) || i.avisoTutor || estInc(i) === 'atendido' ? '' : ' opc') : '';
   return `<div class="avisos-inc">${fam}${tu}${rp}</div>`;
 }
@@ -2762,11 +2769,22 @@ async function cargarTelPersonal() {
   try { const s = await getDoc(doc(db, 'config', 'personal')); telPA.mapa = s.exists() ? (s.data().tel || {}) : {}; } catch (e) { console.warn(e); telPA.mapa = {}; }
   return telPA.mapa;
 }
-// Busca el teléfono por nombre: exacto (sin acentos) o, si no, por las dos primeras palabras del nombre.
+// ¿Es la misma persona escrita de dos formas? «Guadalupe I. Quiñones Heredia» = «Guadalupe Quiñones Heredia»,
+// «Ramonita Díaz S.» = «Ramonita Díaz Sanguino», «Simón Pereira Azul» = «Simón Perera Dzul». Se ignoran iniciales y
+// «de, la, del…», el nombre de pila debe ser igual, en los apellidos se permite una letra de diferencia y basta que las palabras del nombre corto estén en el largo.
+const palNom = n => normal(n).replace(/[^a-zñ ]/g, ' ').split(/\s+/).filter(w => w.length > 1 && !['de', 'la', 'del', 'los', 'las', 'y', 'mtra', 'mtro', 'profr', 'profra', 'lic'].includes(w));
+const casiIgual = (a, b) => { if (a === b) return true; if (Math.abs(a.length - b.length) > 1 || Math.min(a.length, b.length) < 4) return false;
+  let i = 0, j = 0, d = 0; while (i < a.length && j < b.length) { if (a[i] === b[j]) { i++; j++; continue; } if (++d > 1) return false; if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; } } return d + (a.length - i) + (b.length - j) <= 1; };
+function mismaPersona(a, b) {
+  const A = palNom(a), B = palNom(b); if (!A.length || !B.length) return false;
+  const [c, l] = A.length <= B.length ? [A, B] : [B, A];
+  return c.length >= 2 && c[0] === l[0] && c.every(w => l.some(x => casiIgual(w, x)));
+}
+// Busca el teléfono por nombre: exacto (sin acentos) o, si no, el de la misma persona escrita de otra forma.
 function telDe(nombre) {
   const M = telPA.mapa || {}, n = normal(nombre); if (!n) return '';
   if (M[n]) return M[n];
-  const dos = n.split(/\s+/).slice(0, 2).join(' '), k = Object.keys(M).find(x => x.split(/\s+/).slice(0, 2).join(' ') === dos || x.startsWith(n) || n.startsWith(x));
+  const k = Object.keys(M).find(x => mismaPersona(x, n)) || Object.keys(M).find(x => x.startsWith(n) || n.startsWith(x));
   return k ? M[k] : '';
 }
 const abrirWA = (nombre, txt) => { const t = telDe(nombre); open(soloDig(t).length === 10 ? waTel(t, txt) : 'https://wa.me/?text=' + encodeURIComponent(txt), '_blank', 'noopener'); return soloDig(t).length === 10; };
@@ -2785,10 +2803,14 @@ async function telefonosPersonal(box) {
   Object.entries(TUTORES).forEach(([g, n]) => { cargo[n] = `Tutor de ${g.replace(/^(\d)/, '$1.° ')}`; });
   links.filter(l => l.maestro).forEach(l => { cargo[l.maestro] ||= l.cargo || 'Docente'; });
   Object.values(M).length && Object.keys(M).forEach(k => { if (!Object.keys(cargo).some(n => normal(n) === k)) cargo[k] = 'Agregado a mano'; });
-  const nombres = Object.keys(cargo).sort((a, b) => a.localeCompare(b, 'es'));
+  // Una sola fila por persona aunque aparezca escrita de dos formas (como docente en la plantilla y como tutor).
+  const grupos = [];
+  Object.keys(cargo).sort((a, b) => b.length - a.length).forEach(n => { const g = grupos.find(x => x.some(y => mismaPersona(y, n))); g ? g.push(n) : grupos.push([n]); });
+  const cargoG = g => [...new Set(g.map(n => cargo[n]).filter(c => c !== 'Agregado a mano' || g.length === 1))].sort((a, b) => (a === 'Docente' ? 0 : 1) - (b === 'Docente' ? 0 : 1)).join(' y ');
+  const nombres = grupos.sort((a, b) => a[0].localeCompare(b[0], 'es'));
   box.innerHTML = `<p class="ayuda">Escribe el WhatsApp de cada persona a <b>10 dígitos</b>, sin espacios ni +52. Con eso, «Avisar al tutor» y «Avisar a quien reportó» abren el chat de esa persona directo. Si un número queda vacío, WhatsApp te deja escoger el contacto como antes.</p>
     <input type="search" id="tp-buscar" placeholder="Buscar por nombre…" style="width:100%;margin:.3rem 0 .6rem">
-    <div id="tp-lista">${nombres.map(n => { const v = M[normal(n)] || ''; return `<label class="tp-fila" data-n="${esc(normal(n))}"><span><b>${esc(titulo(n))}</b><small>${esc(cargo[n])}</small></span><input type="tel" inputmode="numeric" maxlength="14" placeholder="10 dígitos" data-tp="${esc(n)}" value="${esc(v)}"><i class="tp-ok">${soloDig(v).length === 10 ? '✓' : ''}</i></label>`; }).join('')}</div>
+    <div id="tp-lista">${nombres.map(g => { const n = g[0], v = g.map(x => M[normal(x)]).find(Boolean) || ''; return `<label class="tp-fila" data-n="${esc(g.map(normal).join(' | '))}"><span><b>${esc(titulo(n))}</b><small>${esc(cargoG(g))}</small></span><input type="tel" inputmode="numeric" maxlength="14" placeholder="10 dígitos" data-tp="${esc(n)}" data-otros="${esc(g.slice(1).join('|'))}" value="${esc(v)}"><i class="tp-ok">${soloDig(v).length === 10 ? '✓' : ''}</i></label>`; }).join('')}</div>
     <details style="margin:.6rem 0"><summary>➕ Agregar a alguien que no está en la lista</summary><div class="fila-btn"><input id="tp-nuevo-n" placeholder="Nombre completo" style="flex:1"><input id="tp-nuevo-t" type="tel" inputmode="numeric" placeholder="10 dígitos" style="width:9rem"></div></details>
     <p class="ayuda" id="tp-msg"></p>
     <div class="fila-btn"><button type="button" class="btn oro" id="tp-guardar">Guardar teléfonos</button></div>`;
@@ -2796,10 +2818,10 @@ async function telefonosPersonal(box) {
   document.querySelectorAll('#tp-lista [data-tp]').forEach(inp => inp.addEventListener('input', () => { const d = soloDig(inp.value); inp.nextElementSibling.textContent = d.length === 10 ? '✓' : d ? '…' : ''; }));
   $('#tp-guardar').addEventListener('click', async () => {
     const nuevo = {}, malos = [];
-    document.querySelectorAll('#tp-lista [data-tp]').forEach(inp => { const d = soloDig(inp.value); if (!d) return; if (d.length !== 10) malos.push(titulo(inp.dataset.tp)); else nuevo[normal(inp.dataset.tp)] = d; });
+    document.querySelectorAll('#tp-lista [data-tp]').forEach(inp => { const d = soloDig(inp.value); if (!d) return; if (d.length !== 10) malos.push(titulo(inp.dataset.tp)); else [inp.dataset.tp, ...(inp.dataset.otros ? inp.dataset.otros.split('|') : [])].forEach(x => { nuevo[normal(x)] = d; }); });
     const nn = $('#tp-nuevo-n').value.trim(), nt = soloDig($('#tp-nuevo-t').value); if (nn && nt) { if (nt.length === 10) nuevo[normal(nn)] = nt; else malos.push(nn); }
     if (malos.length) { $('#tp-msg').innerHTML = `<b style="color:#b3261e">Revisa estos números (deben ser 10 dígitos): ${esc(malos.join(', '))}</b>`; return; }
-    try { await setDoc(doc(db, 'config', 'personal'), { tel: nuevo, actualizado: serverTimestamp() }); telPA.mapa = nuevo; bitacora('teléfonos del personal actualizados', `${Object.keys(nuevo).length} números`); aviso(`Guardado: ${Object.keys(nuevo).length} teléfonos del personal.`); $('#tp-msg').innerHTML = `<b style="color:#2E7D4F">✓ Guardado: ${Object.keys(nuevo).length} teléfonos.</b>`; }
+    try { await setDoc(doc(db, 'config', 'personal'), { tel: nuevo, actualizado: serverTimestamp() }); telPA.mapa = nuevo; const nP = new Set(Object.values(nuevo)).size; bitacora('teléfonos del personal actualizados', `${nP} números`); const tx = `${nP} teléfono${nP === 1 ? '' : 's'}`; aviso(`Guardado: ${tx} del personal.`); $('#tp-msg').innerHTML = `<b style="color:#2E7D4F">✓ Guardado: ${tx}.</b>`; }
     catch (e) { console.error(e); $('#tp-msg').innerHTML = '<b style="color:#b3261e">No se pudo guardar. Revisa tu conexión o avisa al subdirector.</b>'; }
   });
 }
@@ -2809,7 +2831,8 @@ async function avisarTutor(i, alVolver) {
   if (i.avisoTutor && !confirm(`Al tutor ya se le avisó el ${fTab(fLoc(i.avisoTutor))}. ¿Se lo mando otra vez?`)) return;
   await cargarTelPersonal(); abrirWA(TUTORES[grpInc(i)] || '', avisoTutorTxt(i));
   const t = new Date().toISOString();
-  try { await updateDoc(refInc(i), { avisoTutor: t }); i.avisoTutor = t; bitacora('aviso al tutor', nomInc(i)); aviso('Quedó registrado el aviso al tutor.'); tutA.ult = 0; } catch (e) { errorInc(e); return; }
+  const tambien = reportaEsTutor(i) ? { avisoReporta: t } : {};
+  try { await updateDoc(refInc(i), { avisoTutor: t, ...tambien }); Object.assign(i, { avisoTutor: t }, tambien); bitacora('aviso al tutor', nomInc(i)); aviso('Quedó registrado el aviso al tutor.'); tutA.ult = 0; } catch (e) { errorInc(e); return; }
   alVolver ? alVolver() : panelDirectivo();
 }
 async function avisarReporta(i, alVolver) {
