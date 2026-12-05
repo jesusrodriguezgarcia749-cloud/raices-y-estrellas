@@ -3186,6 +3186,39 @@ const soloDig = t => String(t || '').replace(/\D/g, '').replace(/^52(?=\d{10}$)/
 const fmtTel = t => { const d = soloDig(t); return d.length === 10 ? `${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}` : esc(t || ''); };
 const waTel = (t, txt = '') => `https://wa.me/52${soloDig(t)}${txt ? '?text=' + encodeURIComponent(txt) : ''}`;
 const telOk = c => c && soloDig(c.tel).length === 10 && !c.malo;
+/* ---------- Canales de envío: WhatsApp, SMS, llamada o copiar (para familias sin WhatsApp) ---------- */
+// SMS sin emojis ni asteriscos: con emojis el mensaje se parte en muchos y algunos celulares los ven como cuadritos.
+const textoSMS = txt => String(txt || '').replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, '').replace(/\*/g, '').replace(/^[ \t]+/gm, '').replace(/\n{3,}/g, '\n\n').trim();
+const smsTel = (t, txt = '') => `sms:+52${soloDig(t)}${txt ? '?&body=' + encodeURIComponent(textoSMS(txt)) : ''}`;
+const CANAL = { wa: 'WhatsApp', sms: 'SMS', tel: 'llamada', copia: 'mensaje copiado' };
+const canalPref = c => telOk(c) && c.sinWA ? 'sms' : 'wa';
+function abrirEnlace(url) {
+  if (/^https?:/.test(url)) { open(url, '_blank', 'noopener'); return; }
+  const a = document.createElement('a'); a.href = url; document.body.appendChild(a); a.click(); a.remove();
+}
+async function enviarCanal(canal, c, txt) {
+  if (canal === 'sms') abrirEnlace(smsTel(c.tel, txt));
+  else if (canal === 'tel') abrirEnlace('tel:' + soloDig(c.tel));
+  else if (canal === 'copia') { const t = String(txt).replace(/\*/g, ''); try { await navigator.clipboard.writeText(t); } catch { prompt('Copia el mensaje:', t); } }
+  else abrirEnlace(telOk(c) ? waTel(c.tel, txt) : 'https://wa.me/?text=' + encodeURIComponent(txt));
+}
+// Botón principal (WhatsApp, o SMS si la familia no tiene WhatsApp) y los otros caminos.
+const btnPrincipal = (id, c, que) => `<button type="button" class="btn oro" id="${id}" data-canal="${canalPref(c)}">${canalPref(c) === 'sms' ? `💬 Enviar ${que} por SMS y registrar` : `Abrir WhatsApp y registrar envío`}</button>`;
+const btnsCanal = c => `<div class="fila-btn canales"><span class="ayuda" style="margin:0;align-self:center">¿No tiene WhatsApp?</span>${telOk(c) ? `${canalPref(c) === 'sms' ? '<button type="button" class="btn linea chico" data-canal="wa">WhatsApp</button>' : '<button type="button" class="btn linea chico" data-canal="sms">💬 SMS</button>'}<button type="button" class="btn linea chico" data-canal="tel">📞 Llamar</button>` : ''}<button type="button" class="btn linea chico" data-canal="copia">📋 Copiar mensaje</button></div>`;
+const avisoCanal = (canal, que) => canal === 'sms' ? `${que} enviado por SMS y registrado.` : canal === 'tel' ? `Llamada registrada como aviso: ${que.toLowerCase()} dado por teléfono.` : canal === 'copia' ? `Mensaje copiado y registrado: pégalo donde lo vayas a enviar. Si al final no lo envías, márcalo con «No se envió».` : `${que} registrado.`;
+const lineaPara = (c, sufijo) => telOk(c) ? `${canalPref(c) === 'sms' ? 'Esta familia <b>no tiene WhatsApp</b>: se enviará por SMS' : 'Se abrirá WhatsApp'} ${sufijo} para <b>${esc(c.tutor || 'la familia')}</b> al <b>${fmtTel(c.tel)}</b>.` : `Se abrirá WhatsApp ${sufijo}. <b>Este alumno no tiene teléfono en el directorio</b>: elige el contacto en WhatsApp.`;
+// Si WhatsApp dijo que el número no tiene WhatsApp: se manda el mismo mensaje por SMS y la familia queda marcada.
+async function reenviarSMS(curp, id) {
+  const c = contA.mapa?.[curp], m = c?.msgs?.find(x => x.id === id);
+  if (!m || !telOk(c)) { aviso('Esta familia no tiene un teléfono válido en la agenda.', true); return; }
+  let txt = m.txt;
+  if (!txt) { const L = (m.inc || []).map(x => (incA.lista || []).find(i => i.id === x)).filter(Boolean); txt = !L.length ? '' : m.tipo === 'citatorio' ? textoCitatorio(L[0]) : textoAFamilia(L); }
+  if (!txt) { aviso('No encontré el texto de este mensaje. Vuelve a enviarlo desde el reporte con el botón «💬 SMS».', true); return; }
+  abrirEnlace(smsTel(c.tel, txt));
+  m.canal = 'sms'; m.reenvioSMS = new Date().toISOString(); c.sinWA = true;
+  try { await setDoc(doc(db, 'contactos', curp), { msgs: c.msgs, sinWA: true }, { merge: true }); bitacora('mensaje reenviado por SMS (sin WhatsApp)', m.alumno || curp); aviso('Se abrió el SMS. La familia quedó marcada como «sin WhatsApp»: los siguientes avisos saldrán por SMS.'); }
+  catch (e) { errorCont(e); }
+}
 async function cargarContactos() {
   const s = await getDocs(collection(db, 'contactos'));
   contA.mapa = {}; s.docs.forEach(d => contA.mapa[d.id] = d.data());
@@ -3238,6 +3271,7 @@ function formContacto(curp, alVolver) {
     <div class="rp-nums"><div class="campo"><label for="fc-tel">Teléfono (diez dígitos)</label><input id="fc-tel" inputmode="tel" value="${esc(c.tel || '')}" placeholder="981 123 4567"></div>
       <div class="campo"><label for="fc-tel2">Otro teléfono (opcional)</label><input id="fc-tel2" inputmode="tel" value="${esc(c.tel2 || '')}"></div></div>
     <label class="check"><input type="checkbox" id="fc-malo" ${c.malo ? 'checked' : ''}> El número no funciona o es equivocado (hay que pedir uno nuevo)</label>
+    <label class="check"><input type="checkbox" id="fc-sinwa" ${c.sinWA ? 'checked' : ''}> No tiene WhatsApp: los avisos salen por mensaje de texto (SMS)</label>
     <div class="campo"><label for="fc-nota">Nota (opcional)</label><input id="fc-nota" value="${esc(c.nota || '')}" placeholder="Por ejemplo: contesta solo por la tarde"></div>
     ${c.actualizado ? `<p class="ayuda">Última actualización: ${fCorta(c.actualizado)}${c.origen === 'directorio' ? ' (del directorio importado)' : ''}.</p>` : ''}
     <p id="fc-err" class="error" role="alert"></p>
@@ -3246,7 +3280,7 @@ function formContacto(curp, alVolver) {
     const tel = soloDig($('#fc-tel').value), tel2 = soloDig($('#fc-tel2').value);
     if (tel && tel.length !== 10) { $('#fc-err').textContent = 'El teléfono debe tener diez dígitos.'; return; }
     if (tel2 && tel2.length !== 10) { $('#fc-err').textContent = 'El otro teléfono debe tener diez dígitos.'; return; }
-    const d = { curp, alumno: nombreCompleto(a), grado: a.grado, grupo: a.grupo, tutor: $('#fc-tutor').value.trim(), parentesco: $('#fc-par').value.trim(), tel, tel2, malo: $('#fc-malo').checked, nota: $('#fc-nota').value.trim(), actualizado: hoyISO(), origen: 'manual' };
+    const d = { curp, alumno: nombreCompleto(a), grado: a.grado, grupo: a.grupo, tutor: $('#fc-tutor').value.trim(), parentesco: $('#fc-par').value.trim(), tel, tel2, malo: $('#fc-malo').checked, sinWA: $('#fc-sinwa').checked, nota: $('#fc-nota').value.trim(), actualizado: hoyISO(), origen: 'manual' };
     e.target.disabled = true;
     try { await setDoc(doc(db, 'contactos', curp), d, { merge: true }); (contA.mapa ||= {})[curp] = { ...(contA.mapa?.[curp] || {}), ...d }; bitacora('contacto de familia actualizado', d.alumno); cerrarModal(); aviso('Contacto guardado.'); alVolver && alVolver(); }
     catch (er) { cerrarModal(); errorCont(er); }
@@ -3490,22 +3524,24 @@ function tabAvisar() {
   const items = Object.entries(porAl).map(([k, I]) => ({ k, I: I.sort((a, b) => (a.fecha || '').localeCompare(b.fecha || '')) })).sort((a, b) => grpInc(a.I[0]).localeCompare(grpInc(b.I[0])) || nomInc(a.I[0]).localeCompare(nomInc(b.I[0]), 'es'));
   const p = $('#panel'), contDe = i => i.curp ? contA.mapa?.[i.curp] : null;
   p.innerHTML = `<div class="tarjeta"><h2>📲 Por avisar a las familias</h2>
-    <p class="ayuda">Toca <b>Enviar</b>: se abre WhatsApp con el mensaje listo y al teléfono del directorio. Regresa a esta página y sigue con el siguiente. Cada envío queda registrado solo; si alguno no salió, márcalo con <b>No se envió</b> abajo.</p>
+    <p class="ayuda">Toca <b>Enviar</b>: se abre WhatsApp con el mensaje listo y al teléfono del directorio. Regresa a esta página y sigue con el siguiente. Cada envío queda registrado solo; si alguno no salió, márcalo con <b>No se envió</b> abajo. Si WhatsApp te dice que el número no tiene WhatsApp, regresa y toca <b>💬 No tiene WhatsApp: mandar SMS</b>: sale el mismo mensaje por SMS y esa familia queda marcada para que los siguientes avisos salgan por SMS. Con <b>Otra forma</b> también puedes llamar o copiar el mensaje.</p>
     <div class="fila-btn">${[['hoy', 'De hoy'], ['semana', 'Últimos 7 días'], ['mes', 'Último mes'], ['todo', 'Todos']].map(([k, t]) => `<button type="button" class="btn ${cvA.rango === k ? 'oro' : 'linea'} chico" data-rg="${k}">${t}</button>`).join('')}</div></div>
-  ${cvA.vistos.length ? `<div class="tarjeta"><h3 style="margin:0 0 .3rem">Enviados hace un momento</h3>${cvA.vistos.map(v => `<div class="rep-fila" style="display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;align-items:center"><span>✓ <b>${esc(v.alumno)}</b> <small>· ${esc(TIPO_MSG[v.tipo])} · ${hLoc(v.t)}</small></span><button type="button" class="btn linea chico" data-anu="${v.curp}|${v.id}">No se envió</button></div>`).join('')}</div>` : ''}
+  ${cvA.vistos.length ? `<div class="tarjeta"><h3 style="margin:0 0 .3rem">Enviados hace un momento</h3>${cvA.vistos.map(v => `<div class="rep-fila" style="display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;align-items:center"><span>✓ <b>${esc(v.alumno)}</b> <small>· ${esc(TIPO_MSG[v.tipo])} · ${hLoc(v.t)}${v.canal && v.canal !== 'wa' ? ` · por ${CANAL[v.canal]}` : ''}</small></span><span class="fila-btn" style="margin:0">${(!v.canal || v.canal === 'wa') && v.curp && v.id && telOk(contA.mapa?.[v.curp]) ? `<button type="button" class="btn linea chico" data-sms="${v.curp}|${v.id}">💬 No tiene WhatsApp: mandar SMS</button>` : ''}<button type="button" class="btn linea chico" data-anu="${v.curp}|${v.id}">No se envió</button></span></div>`).join('')}</div>` : ''}
   ${cit.length ? `<div class="tarjeta"><h3 style="margin:0 0 .3rem">Citatorios por enviar (${cit.length})</h3>${cit.map(i => `${filaCV(i, `<br><small>📅 Cita: ${fCorta(i.cita.fecha)}, ${hora12(i.cita.hora)}${i.cita.porConfirmar ? ' · <b>propuesta por el maestro, confirma la fecha</b>' : ''}</small>`)}<span class="fila-btn" style="margin:0">${i.cita.porConfirmar ? `<button type="button" class="btn oro chico" data-inc-nc="${i.id}">Confirmar fecha</button>` : `<button type="button" class="btn oro chico" data-inc-cit="${i.id}">📲 Enviar citatorio</button>`}</span></div>`).join('')}</div>` : ''}
   <div class="tarjeta"><h3 style="margin:0 0 .3rem">Avisos de reporte (${items.length} familia${items.length === 1 ? '' : 's'})</h3>
     ${items.length ? items.map((x, n) => { const i = x.I[0], c = contDe(i); return `${filaCV(i, `<br><small>${x.I.length} reporte${x.I.length === 1 ? '' : 's'}: ${esc([...new Set(x.I.flatMap(z => esConf(z) ? ['Asunto confidencial'] : z.tipos || []))].join(', '))} · ${telOk(c) ? `${esc(c.tutor || 'Familia')} · ${fmtTel(c.tel)}` : '<b style="color:var(--rojo)">sin teléfono en la agenda</b>'}</small>`)}
-      <span class="fila-btn" style="margin:0">${n === 0 ? '<span class="etiqueta" style="background:#FFF1C9;color:#5A4200">Siguiente</span>' : ''}<button type="button" class="btn oro chico" data-av="${esc(x.k)}">📲 Enviar</button>${!telOk(c) && i.curp ? `<button type="button" class="btn linea chico" data-av-tel="${i.curp}">Agregar teléfono</button>` : ''}<button type="button" class="btn linea chico" data-av-no="${esc(x.k)}">No requiere aviso</button></span></div>`; }).join('') : '<p class="vacio">✓ No hay avisos pendientes en este periodo.</p>'}</div>`;
+      <span class="fila-btn" style="margin:0">${n === 0 ? '<span class="etiqueta" style="background:#FFF1C9;color:#5A4200">Siguiente</span>' : ''}<button type="button" class="btn oro chico" data-av="${esc(x.k)}">${canalPref(c) === 'sms' ? '💬 Enviar SMS' : '📲 Enviar'}</button><button type="button" class="btn linea chico" data-av-otro="${esc(x.k)}" title="SMS, llamada o copiar">Otra forma</button>${!telOk(c) && i.curp ? `<button type="button" class="btn linea chico" data-av-tel="${i.curp}">Agregar teléfono</button>` : ''}<button type="button" class="btn linea chico" data-av-no="${esc(x.k)}">No requiere aviso</button></span></div>`; }).join('') : '<p class="vacio">✓ No hay avisos pendientes en este periodo.</p>'}</div>`;
   p.querySelectorAll('[data-rg]').forEach(b => b.addEventListener('click', () => { cvA.rango = b.dataset.rg; tabAvisar(); }));
   p.querySelectorAll('[data-av-tel]').forEach(b => b.addEventListener('click', () => formContacto(b.dataset.avTel, () => panelDirectivo())));
+  p.querySelectorAll('[data-av-otro]').forEach(b => b.addEventListener('click', () => enviarAFamilia(porAl[b.dataset.avOtro], () => panelDirectivo())));
+  p.querySelectorAll('[data-sms]').forEach(b => b.addEventListener('click', async () => { const [curp, id] = b.dataset.sms.split('|'); await reenviarSMS(curp, id); panelDirectivo(); }));
   p.querySelectorAll('[data-av]').forEach(b => b.addEventListener('click', async () => {
-    const I = porAl[b.dataset.av], i0 = I[0], c = contDe(i0), txt = textoAFamilia(I);
-    open(telOk(c) ? waTel(c.tel, txt) : 'https://wa.me/?text=' + encodeURIComponent(txt), '_blank', 'noopener');
+    const I = porAl[b.dataset.av], i0 = I[0], c = contDe(i0), txt = textoAFamilia(I), canal = canalPref(c);
+    await enviarCanal(canal, c, txt);
     const t = new Date().toISOString(); I.forEach(i => i.avisoFam = t);
     try { await Promise.all(I.map(i => updateDoc(refInc(i), { avisoFam: t }))); } catch (e) { errorInc(e); return; }
-    const m = await registrarMsg(i0.curp, { tipo: 'reporte', inc: I.map(i => i.id), alumno: titulo(nomInc(i0)), g: grpInc(i0), resumen: [...new Set(I.flatMap(z => z.tipos || []))].join(', ') });
-    cvA.vistos = [{ ...(m || { id: '', t }), tipo: 'reporte', alumno: titulo(nomInc(i0)), curp: i0.curp }, ...cvA.vistos].slice(0, 8);
+    const m = await registrarMsg(i0.curp, { tipo: 'reporte', canal, txt, inc: I.map(i => i.id), alumno: titulo(nomInc(i0)), g: grpInc(i0), resumen: [...new Set(I.flatMap(z => z.tipos || []))].join(', ') });
+    cvA.vistos = [{ ...(m || { id: '', t }), tipo: 'reporte', canal, alumno: titulo(nomInc(i0)), curp: i0.curp }, ...cvA.vistos].slice(0, 8);
     bitacora('aviso de reporte enviado a la familia', nomInc(i0)); panelDirectivo();
   }));
   p.querySelectorAll('[data-av-no]').forEach(b => b.addEventListener('click', async () => {
@@ -3542,15 +3578,16 @@ function tabMensajes() {
   const M = todosMensajes().filter(m => (!desde || fLoc(m.t) >= desde) && (cvA.mGrupo === 'todos' || m.g === cvA.mGrupo));
   const p = $('#panel'); let dia = '';
   p.innerHTML = `<div class="tarjeta"><h2>Mensajes enviados</h2>
-    <p class="ayuda">Todo lo que salió por WhatsApp desde la plataforma: avisos de reporte, citatorios y mensajes de la agenda. Si alguno no se envió de verdad, márcalo con <b>No se envió</b> y regresa a «Por avisar».</p>
+    <p class="ayuda">Todo lo que salió desde la plataforma por WhatsApp, SMS o llamada: avisos de reporte, citatorios y mensajes de la agenda. Si WhatsApp dijo que el número no tiene WhatsApp, toca <b>💬 Mandar SMS</b>. Si alguno no se envió de verdad, márcalo con <b>No se envió</b> y regresa a «Por avisar».</p>
     <div class="fila-btn">${[['hoy', 'Hoy'], ['semana', 'Últimos 7 días'], ['mes', 'Último mes'], ['todo', 'Todos']].map(([k, t]) => `<button type="button" class="btn ${cvA.mRango === k ? 'oro' : 'linea'} chico" data-mr="${k}">${t}</button>`).join('')}
       <select id="cv-mg" style="max-width:12rem"><option value="todos">Todos los grupos</option>${LISTA_GRUPOS.map(g => `<option value="${g.id}" ${cvA.mGrupo === g.id ? 'selected' : ''}>${g.grado}.° ${g.grupo}</option>`).join('')}</select></div>
     <p style="margin:.4rem 0 0"><b>${M.length}</b> mensaje${M.length === 1 ? '' : 's'}</p></div>
   <div class="tarjeta">${M.length ? M.map(m => { const d = fLoc(m.t), cab = d !== dia ? `<h3 style="margin:.6rem 0 .2rem">${fechaLarga(fISO(d))}</h3>` : ''; dia = d;
-    return `${cab}<div class="rep-fila" style="display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;align-items:center"><span><b>${esc(titulo(m.alumno || '—'))}</b> <small>· ${esc((m.g || '').replace(/^(\d)/, '$1.° '))} · ${hLoc(m.t)} · ${esc(TIPO_MSG[m.tipo] || 'Mensaje')}${m.resumen ? ` · ${esc(m.resumen.slice(0, 90))}` : ''}</small></span>
-      <button type="button" class="btn linea chico" data-anu="${m.viejo ? 'v|' + m.id : `${m.curp}|${m.id}`}">No se envió</button></div>`; }).join('') : '<p class="vacio">No hay mensajes en este periodo.</p>'}</div>`;
+    return `${cab}<div class="rep-fila" style="display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;align-items:center"><span><b>${esc(titulo(m.alumno || '—'))}</b> <small>· ${esc((m.g || '').replace(/^(\d)/, '$1.° '))} · ${hLoc(m.t)} · ${esc(TIPO_MSG[m.tipo] || 'Mensaje')}${m.canal && m.canal !== 'wa' ? ` · <b>por ${CANAL[m.canal]}</b>` : ''}${m.resumen ? ` · ${esc(m.resumen.slice(0, 90))}` : ''}</small></span>
+      <span class="fila-btn" style="margin:0">${!m.viejo && (!m.canal || m.canal === 'wa') && telOk(contA.mapa?.[m.curp]) && (m.txt || (m.inc || []).length) ? `<button type="button" class="btn linea chico" data-sms="${m.curp}|${m.id}">💬 Mandar SMS</button>` : ''}<button type="button" class="btn linea chico" data-anu="${m.viejo ? 'v|' + m.id : `${m.curp}|${m.id}`}">No se envió</button></span></div>`; }).join('') : '<p class="vacio">No hay mensajes en este periodo.</p>'}</div>`;
   p.querySelectorAll('[data-mr]').forEach(b => b.addEventListener('click', () => { cvA.mRango = b.dataset.mr; tabMensajes(); }));
   $('#cv-mg').addEventListener('change', e => { cvA.mGrupo = e.target.value; tabMensajes(); });
+  p.querySelectorAll('[data-sms]').forEach(b => b.addEventListener('click', async () => { const [curp, id] = b.dataset.sms.split('|'); await reenviarSMS(curp, id); tabMensajes(); }));
   p.querySelectorAll('[data-anu]').forEach(b => b.addEventListener('click', async () => {
     const [a, id] = b.dataset.anu.split('|');
     if (!confirm('¿Marcar este mensaje como NO enviado? Volverá a «Por avisar».')) return;
@@ -3573,19 +3610,19 @@ function formMensaje(curp, alVolver) {
   const nom = a ? titulo(nombreCompleto(a)) : titulo(c.alumno || ''), g = a ? `${a.grado}${a.grupo}` : `${c.grado || ''}${c.grupo || ''}`;
   const arma = (k, cuerpo) => `*Escuela Secundaria Técnica N.° 17 · Turno Vespertino*\n\n${c.tutor ? `Estimado(a) ${c.tutor}:` : 'Estimado padre, madre o tutor:'}\n\n${cuerpo ?? PLANT_MSG[k](`su hijo(a) ${nom}`)}\n\nAtentamente,\n${cf.subdirector || 'Subdirección'}\n${cf.cargoSubdirector || 'Subdirector del Turno Vespertino'}`;
   let k = 'aviso';
-  abrirModal('Mensaje a la familia', `<p><b>${esc(nom)}</b> · ${esc(g.replace(/^(\d)/, '$1.° '))} · ${telOk(c) ? `${esc(c.tutor || 'Familia')} · ${fmtTel(c.tel)}` : '<b style="color:var(--rojo)">sin teléfono: elige el contacto en WhatsApp</b>'}</p>
+  abrirModal('Mensaje a la familia', `<p><b>${esc(nom)}</b> · ${esc(g.replace(/^(\d)/, '$1.° '))} · ${telOk(c) ? `${esc(c.tutor || 'Familia')} · ${fmtTel(c.tel)}${c.sinWA ? ' · <b>sin WhatsApp (sale por SMS)</b>' : ''}` : '<b style="color:var(--rojo)">sin teléfono: elige el contacto en WhatsApp</b>'}</p>
     <div class="fila-btn" id="fm-pl">${Object.keys(PLANT_MSG).map(x => `<button type="button" class="btn ${x === k ? 'oro' : 'linea'} chico" data-pl="${x}">${TIPO_MSG[x]}</button>`).join('')}</div>
     <div class="campo"><label for="fm-txt">Mensaje (cambia los ____ por lo que quieras decir)</label><textarea id="fm-txt" rows="11">${esc(arma(k))}</textarea></div>
-    <p class="ayuda">Al tocar el botón se abre WhatsApp y el mensaje queda en el historial de esta familia.</p>
-    <div class="fila-btn"><button type="button" class="btn oro" id="fm-env">Abrir WhatsApp y registrar</button></div>`);
+    <p class="ayuda">Al tocar el botón se abre ${canalPref(c) === 'sms' ? 'el SMS' : 'WhatsApp'} y el mensaje queda en el historial de esta familia.</p>
+    <div class="fila-btn">${btnPrincipal('fm-env', c, 'el mensaje')}</div>${btnsCanal(c)}`);
   $('#fm-pl').querySelectorAll('[data-pl]').forEach(b => b.addEventListener('click', () => { k = b.dataset.pl; $('#fm-pl').querySelectorAll('[data-pl]').forEach(x => x.className = `btn ${x === b ? 'oro' : 'linea'} chico`); $('#fm-txt').value = arma(k); }));
-  $('#fm-env').addEventListener('click', async () => {
+  document.querySelectorAll('#modal-cuerpo [data-canal]').forEach(b => b.addEventListener('click', async () => {
     const txt = $('#fm-txt').value.trim(); if (txt.includes('____')) { aviso('Te faltó cambiar los ____ por el mensaje.', true); return; }
-    open(telOk(c) ? waTel(c.tel, txt) : 'https://wa.me/?text=' + encodeURIComponent(txt), '_blank', 'noopener');
+    const canal = b.dataset.canal; await enviarCanal(canal, c, txt);
     const cuerpo = txt.split('\n\n').slice(2, -1).join(' ').replace(/\s+/g, ' ');
-    await registrarMsg(curp, { tipo: k, alumno: nom, g, resumen: cuerpo.slice(0, 140) });
-    bitacora('mensaje a la familia', nom); cerrarModal(); aviso('Mensaje registrado.'); alVolver && alVolver();
-  });
+    await registrarMsg(curp, { tipo: k, canal, txt, alumno: nom, g, resumen: cuerpo.slice(0, 140) });
+    bitacora(`mensaje a la familia (${CANAL[canal]})`, nom); cerrarModal(); aviso(avisoCanal(canal, 'Mensaje')); alVolver && alVolver();
+  }));
 }
 
 /* ---------- Links del personal ---------- */
@@ -3874,19 +3911,20 @@ async function enviarAFamilia(L0, alVolver) {
   const i0 = L0[0], cont = i0.curp ? contA.mapa[i0.curp] : null;
   const pinta = sel => {
     const L = L0.filter(i => sel.has(i.id)), txt = L.length ? textoAFamilia(L) : '';
-    abrirModal('Enviar reporte a la familia', `<p>Se abrirá WhatsApp con el reporte ya escrito${telOk(cont) ? ` para <b>${esc(cont.tutor || 'la familia')}</b> al <b>${fmtTel(cont.tel)}</b>` : '. <b>Este alumno no tiene teléfono en el directorio</b>: elige el contacto en WhatsApp'}.</p>
+    abrirModal('Enviar reporte a la familia', `<p>${lineaPara(cont, 'con el reporte ya escrito')}</p>
       ${L0.length > 1 ? `<p class="ayuda" style="margin:.2rem 0">Elige qué reportes enviar:</p>${L0.map(i => `<label class="check"><input type="checkbox" data-fsel="${i.id}" ${sel.has(i.id) ? 'checked' : ''}> ${fTab(i.fecha)} · ${esc((i.tipos || ['Otro']).join(', '))}${i.avisoFam ? ' <small class="ayuda">(ya enviado)</small>' : ''}</label>`).join('')}` : ''}
       <pre style="white-space:pre-wrap;background:#fff;border:1px solid var(--linea);border-radius:10px;padding:.7rem;font:inherit;font-size:.9rem">${esc(txt || 'Elige al menos un reporte.')}</pre>
       <p class="ayuda">Al tocar el botón queda registrado que la escuela envió el reporte a la familia (fecha y hora), como evidencia. Lo confidencial no lleva los hechos.</p>
-      <div class="fila-btn"><button type="button" class="btn oro" id="fa-env" ${L.length ? '' : 'disabled'}>Abrir WhatsApp y registrar envío</button>${i0.curp ? '<button type="button" class="btn linea" id="fa-tel">Editar teléfono</button>' : ''}</div>`);
+      <div class="fila-btn">${btnPrincipal('fa-env', cont, 'el reporte')}${i0.curp ? '<button type="button" class="btn linea" id="fa-tel">Editar teléfono</button>' : ''}</div>${L.length ? btnsCanal(cont) : ''}`);
+    if (!L.length) $('#fa-env').disabled = true;
     document.querySelectorAll('[data-fsel]').forEach(c => c.addEventListener('change', () => { c.checked ? sel.add(c.dataset.fsel) : sel.delete(c.dataset.fsel); pinta(sel); }));
     $('#fa-tel')?.addEventListener('click', () => formContacto(i0.curp, () => enviarAFamilia(L0, alVolver)));
-    $('#fa-env').addEventListener('click', async () => {
-      open(telOk(cont) ? waTel(cont.tel, txt) : 'https://wa.me/?text=' + encodeURIComponent(txt), '_blank', 'noopener');
+    document.querySelectorAll('#modal-cuerpo [data-canal]').forEach(b => b.addEventListener('click', async () => {
+      const canal = b.dataset.canal; await enviarCanal(canal, cont, txt);
       const t = new Date().toISOString();
-      try { await Promise.all(L.map(i => updateDoc(refInc(i), { avisoFam: t }))); L.forEach(i => i.avisoFam = t); await registrarMsg(i0.curp, { tipo: 'reporte', inc: L.map(i => i.id), alumno: titulo(nomInc(i0)), g: grpInc(i0), resumen: [...new Set(L.flatMap(z => z.tipos || []))].join(', ') }); bitacora('reporte enviado a la familia', nomInc(i0)); cerrarModal(); await trasGuardarInc(alVolver); aviso('Envío a la familia registrado.'); }
+      try { await Promise.all(L.map(i => updateDoc(refInc(i), { avisoFam: t }))); L.forEach(i => i.avisoFam = t); await registrarMsg(i0.curp, { tipo: 'reporte', canal, txt, inc: L.map(i => i.id), alumno: titulo(nomInc(i0)), g: grpInc(i0), resumen: [...new Set(L.flatMap(z => z.tipos || []))].join(', ') }); bitacora(`reporte enviado a la familia (${CANAL[canal]})`, nomInc(i0)); cerrarModal(); await trasGuardarInc(alVolver); aviso(avisoCanal(canal, 'Aviso a la familia')); }
       catch (e) { cerrarModal(); errorInc(e); }
-    });
+    }));
   };
   pinta(new Set(L0.filter(i => !i.avisoFam).map(i => i.id).concat(L0.every(i => i.avisoFam) ? L0.map(i => i.id) : [])));
 }
@@ -3894,16 +3932,16 @@ async function enviarCitatorio(i, alVolver) {
   if (!i?.cita) return;
   if (!contA.mapa) { try { await cargarContactos(); } catch { contA.mapa = {}; } }
   const cont = i.curp ? contA.mapa[i.curp] : null, txt = textoCitatorio(i);
-  abrirModal('Enviar citatorio', `<p>Se abrirá WhatsApp con el citatorio ya escrito${telOk(cont) ? ` para <b>${esc(cont.tutor || 'la familia')}</b> al <b>${fmtTel(cont.tel)}</b>` : '. <b>Este alumno no tiene teléfono en el directorio</b>: elige el contacto en WhatsApp'}.</p>
+  abrirModal('Enviar citatorio', `<p>${lineaPara(cont, 'con el citatorio ya escrito')}</p>
     <pre style="white-space:pre-wrap;background:#fff;border:1px solid var(--linea);border-radius:10px;padding:.7rem;font:inherit;font-size:.9rem">${esc(txt)}</pre>
     <p class="ayuda">Al tocar el botón queda registrado que la escuela envió el citatorio (fecha y hora), como evidencia.</p>
-    <div class="fila-btn"><button type="button" class="btn oro" id="ci-env">Abrir WhatsApp y registrar envío</button>${i.curp ? '<button type="button" class="btn linea" id="ci-tel">Editar teléfono</button>' : ''}</div>`);
+    <div class="fila-btn">${btnPrincipal('ci-env', cont, 'el citatorio')}${i.curp ? '<button type="button" class="btn linea" id="ci-tel">Editar teléfono</button>' : ''}</div>${btnsCanal(cont)}`);
   $('#ci-tel')?.addEventListener('click', () => formContacto(i.curp, () => enviarCitatorio(i, alVolver)));
-  $('#ci-env').addEventListener('click', async () => {
-    open(telOk(cont) ? waTel(cont.tel, txt) : 'https://wa.me/?text=' + encodeURIComponent(txt), '_blank', 'noopener');
-    try { await updateDoc(refInc(i), { cita: { ...i.cita, enviado: new Date().toISOString(), porConfirmar: false } }); await registrarMsg(i.curp, { tipo: 'citatorio', inc: [i.id], alumno: titulo(nomInc(i)), g: grpInc(i), resumen: `Cita: ${fTab(i.cita.fecha)}, ${hora12(i.cita.hora)}` }); bitacora('citatorio enviado', nomInc(i)); cerrarModal(); await trasGuardarInc(alVolver); aviso('Citatorio registrado.'); }
+  document.querySelectorAll('#modal-cuerpo [data-canal]').forEach(b => b.addEventListener('click', async () => {
+    const canal = b.dataset.canal; await enviarCanal(canal, cont, txt);
+    try { await updateDoc(refInc(i), { cita: { ...i.cita, enviado: new Date().toISOString(), porConfirmar: false } }); await registrarMsg(i.curp, { tipo: 'citatorio', canal, txt, inc: [i.id], alumno: titulo(nomInc(i)), g: grpInc(i), resumen: `Cita: ${fTab(i.cita.fecha)}, ${hora12(i.cita.hora)}` }); bitacora(`citatorio enviado (${CANAL[canal]})`, nomInc(i)); cerrarModal(); await trasGuardarInc(alVolver); aviso(avisoCanal(canal, 'Citatorio')); }
     catch (e) { cerrarModal(); errorInc(e); }
-  });
+  }));
 }
 // Nueva cita (desde la Subdirección) o resultado de la cita.
 function formCita(i, alVolver, resultado) {
