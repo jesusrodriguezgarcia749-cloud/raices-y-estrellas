@@ -3448,6 +3448,77 @@ function todosMensajes() {
 const filaCV = (i, extra = '') => `<div class="rep-fila" style="display:flex;justify-content:space-between;gap:.6rem;align-items:center;flex-wrap:wrap">
   <span><button type="button" class="enlace-al" data-inc-exp="${esc(claveAl(i))}"><b>${esc(titulo(nomInc(i)))}</b></button> <small>· ${esc(grpInc(i).replace(/^(\d)/, '$1.° '))} · ${fCorta(i.fecha)} · ${esc(i.reporta || '—')}</small>${extra}</span>`;
 
+/* ---------- Reportes del día para la Dirección (imprimir, PDF o WhatsApp) ---------- */
+function modeloDia(dia, gsel) {
+  const L = (incA.lista || []).filter(i => i.fecha === dia && (gsel === 'todos' || grpInc(i) === gsel))
+    .sort((a, b) => grpInc(a).localeCompare(grpInc(b)) || (a.hora || '').localeCompare(b.hora || '') || nomInc(a).localeCompare(nomInc(b), 'es'));
+  const grupos = [...new Set(L.map(grpInc))].map(g => ({ g, G: L.filter(i => grpInc(i) === g) }));
+  const T = { n: L.length, al: new Set(L.map(claveAl)).size, gr: grupos.length, fam: L.filter(avisadoInc).length, cit: L.filter(i => i.cita).length, at: L.filter(i => estInc(i) === 'atendido').length, conf: L.filter(esConf).length };
+  return { dia, gsel, L, grupos, T };
+}
+const motivoDia = i => esConf(i) ? 'Confidencial' : (i.tipos || []).join('; ') || '—';
+const reportaDia = i => `${i.reporta || '—'}${i.cargoReporta && i.cargoReporta !== 'Docente' ? ` (${i.cargoReporta})` : i.asignatura ? `, ${i.asignatura}` : ''}`;
+const hechosDia = i => esConf(i) ? TXT_CONF : (i.hechos || '').trim() || '—';
+const escuelaDia = i => [estTxt(i), ...anotInc(i).map(a => anotTxt(a))];
+const tituloDia = m => `Reportes del ${fechaLarga(fISO(m.dia))}${m.gsel === 'todos' ? '' : ` · ${gNomInc(m.gsel)}`}`;
+const cifrasDia = T => [[T.n, `reporte${T.n === 1 ? '' : 's'}`], [T.al, `alumno${T.al === 1 ? '' : 's'}`], [T.gr, `grupo${T.gr === 1 ? '' : 's'}`], [T.fam, 'con familia avisada'], [T.cit, `citatorio${T.cit === 1 ? '' : 's'}`], [T.at, `atendido${T.at === 1 ? '' : 's'}`]];
+function htmlParteDia(m) {
+  const c = estado.config || {}, { T } = m;
+  return `<section class="hoja-imp rg">${cabEscuela()}
+    <h1>${esc(tituloDia(m))}</h1>
+    <div class="rg-datos"><div><small>Para</small>${esc(c.director || 'Dirección')}, ${esc(c.cargoDirector || 'Director')}</div><div><small>De</small>${esc(c.subdirector || 'Subdirección')}, ${esc(c.cargoSubdirector || 'Subdirector')}</div><div><small>Fecha de impresión</small>${fCorta(hoyISO())}</div></div>
+    <div class="rg-res" style="grid-template-columns:repeat(6,1fr)">${cifrasDia(T).map(([n, t]) => `<div>${t[0].toUpperCase() + t.slice(1)}<b>${n}</b></div>`).join('')}</div>
+    ${m.grupos.map(({ g, G }) => `<h2>${gNomInc(g)} · Tutor(a): ${esc(TUTORES[g] || '—')} · ${G.length} reporte${G.length === 1 ? '' : 's'}</h2>
+    <table style="font-size:9.5pt;table-layout:fixed;width:100%"><colgroup><col style="width:9%"><col style="width:15%"><col style="width:15%"><col style="width:13%"><col style="width:26%"><col style="width:22%"></colgroup><thead><tr><th>Hora</th><th>Alumno(a)</th><th>Reporta</th><th>Motivo</th><th>Qué pasó</th><th>Qué ha hecho la escuela</th></tr></thead>
+    <tbody>${G.map(i => `<tr style="break-inside:avoid"><td>${i.hora ? hora12(i.hora) : '—'}</td><td class="izq">${esc(titulo(nomInc(i)))}${i.gravedad === 'grave' ? '<br><b>Grave</b>' : ''}</td><td class="izq">${esc(reportaDia(i))}</td><td class="izq">${esc(motivoDia(i))}</td><td class="izq">${esConf(i) ? `<i>${esc(TXT_CONF)}</i>` : esc(hechosDia(i))}</td><td class="izq">${segInc(i)}</td></tr>`).join('')}</tbody></table>`).join('') || '<p>No se registró ningún reporte este día.</p>'}
+    ${T.conf ? `<p class="rg-ley">Los reportes confidenciales salen sin los hechos; se tratan en persona con la Subdirección.</p>` : ''}
+    <div class="rg-firmas" style="grid-template-columns:repeat(2,1fr);max-width:80%;margin-left:auto;margin-right:auto"><div>${esc(c.subdirector || 'Subdirección')}<br>${esc(c.cargoSubdirector || 'Subdirector')}</div><div>Recibí: ${esc(c.director || 'Dirección')}<br>${esc(c.cargoDirector || 'Director')}</div></div>
+  </section>`;
+}
+async function pdfParteDia(m) {
+  const d = await DocPDF.crear(true, `Subdirección · Reportes del día · ciclo escolar ${CICLO}`), c = estado.config || {};
+  d.titulo(tituloDia(m));
+  d.parrafo(`Para: ${c.director || 'Dirección'}, ${c.cargoDirector || 'Director'} · De: ${c.subdirector || 'Subdirección'}, ${c.cargoSubdirector || 'Subdirector'}`, 9.5, '#5B4E40');
+  d.y -= 4; d.cifras(cifrasDia(m.T).map(([n, t]) => [String(n), t]));
+  if (!m.L.length) d.parrafo('No se registró ningún reporte este día.');
+  m.grupos.forEach(({ g, G }) => {
+    d.subtitulo(`${gNomInc(g)} · Tutor(a): ${TUTORES[g] || '—'} · ${G.length} reporte${G.length === 1 ? '' : 's'}`);
+    d.tablaW([{ t: 'Hora', w: 46 }, { t: 'Alumno(a)', w: 104 }, { t: 'Reporta', w: 104 }, { t: 'Motivo', w: 96 }, { t: 'Qué pasó', w: 180 }, { t: 'Qué ha hecho la escuela' }],
+      G.map(i => [i.hora ? hora12(i.hora) : '—', titulo(nomInc(i)) + (i.gravedad === 'grave' ? ' (grave)' : ''), reportaDia(i), motivoDia(i), hechosDia(i), escuelaDia(i).join('. ')]), 8);
+  });
+  if (m.T.conf) d.parrafo('Los reportes confidenciales salen sin los hechos; se tratan en persona con la Subdirección.', 9, '#5B4E40');
+  d.firmas();
+  return d.terminar();
+}
+function textoParteDia(m) {
+  const c = estado.config || {}, { T } = m;
+  const cab = `*${tituloDia(m)}*\n\n${c.director ? `Maestro ${c.director}: ` : ''}le comparto los reportes de alumnos del día. ${cifrasDia(T).filter(([n]) => n).map(([n, t]) => `${n} ${t}`).join(', ') || 'No hubo reportes'}.`;
+  const grupos = m.grupos.map(({ g, G }) => `*${gNomInc(g)}* (tutor(a): ${TUTORES[g] || '—'})\n${G.map(i => `• ${titulo(nomInc(i))}${i.hora ? ` (${hora12(i.hora)})` : ''}. Reporta: ${reportaDia(i)}. Motivo: ${motivoDia(i)}.${esConf(i) ? '' : ` Qué pasó: ${hechosDia(i)}`} Estado: ${estTxt(i)}${avisadoInc(i) ? ', familia avisada' : ''}${i.cita ? `, citatorio para el ${fTab(i.cita.fecha)}` : ''}.`).join('\n')}`).join('\n\n');
+  return `${cab}${grupos ? '\n\n' + grupos : ''}\n\n${c.subdirector || 'Subdirección'}`;
+}
+function parteDia(dia) {
+  const gs = [...new Set((incA.lista || []).filter(i => i.fecha === dia).map(grpInc))].sort();
+  abrirModal('Reportes del día para la Dirección', `<p>Reportes del <b>${fechaLarga(fISO(dia))}</b>, con el logo de la escuela: quién reporta, qué pasó y qué ha hecho la escuela, separados por grupo.</p>
+    <div class="campo"><label for="pd-g">Grupos</label><select id="pd-g"><option value="todos">Todos los grupos (${(incA.lista || []).filter(i => i.fecha === dia).length} reportes)</option>${gs.map(g => `<option value="${g}">${gNomInc(g)} (${(incA.lista || []).filter(i => i.fecha === dia && grpInc(i) === g).length})</option>`).join('')}</select></div>
+    <p class="ayuda">🔒 Los reportes confidenciales salen sin los hechos.</p>
+    <div class="fila-btn"><button type="button" class="btn oro" id="pd-pdf">📄 Compartir PDF</button><button type="button" class="btn linea" id="pd-imp">🖨️ Imprimir</button><button type="button" class="btn linea" id="pd-wa">💬 Mandar como mensaje de WhatsApp</button></div>
+    <p class="ayuda">«Compartir PDF», en el celular, abre el menú de compartir para mandárselo al director por WhatsApp; en la computadora lo descarga. «Imprimir» también deja guardarlo como PDF.</p>`);
+  const m = () => modeloDia(dia, $('#pd-g').value);
+  $('#pd-imp').addEventListener('click', () => { const x = m(); cerrarModal(); imprimir(htmlParteDia(x)); bitacora('reportes del día impresos', fTab(dia)); });
+  $('#pd-wa').addEventListener('click', async () => { const x = m(); await cargarTelPersonal(); abrirWA(estado.config?.director || '', textoParteDia(x)); bitacora('reportes del día por WhatsApp', fTab(dia)); });
+  $('#pd-pdf').addEventListener('click', async e => {
+    if (typeof PDFLib === 'undefined') { aviso('No se pudo cargar la herramienta de PDF. Revisa la conexión.', true); return; }
+    const b = e.target, tx = b.textContent; b.disabled = true; b.textContent = 'Generando…';
+    try {
+      if (!logoBytes) logoBytes = await fetch('logo-escuela.jpg').then(r => r.ok ? r.arrayBuffer() : null).catch(() => null);
+      const x = m(), bytes = await pdfParteDia(x), nombre = `Reportes del ${dia}${x.gsel === 'todos' ? '' : ' ' + x.gsel}.pdf`;
+      const f = new File([bytes], nombre, { type: 'application/pdf' }); bitacora('reportes del día en PDF', fTab(dia));
+      if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f], title: nombre }); } catch (y) { if (y.name !== 'AbortError') descargar(nombre, f); } }
+      else { descargar(nombre, f); aviso('PDF descargado. Adjúntalo en WhatsApp o en el correo.'); }
+    } catch (y) { console.error(y); aviso('No se pudo generar el PDF.', true); }
+    b.disabled = false; b.textContent = tx;
+  });
+}
 /* ---------- Hoy ---------- */
 // Lo que le falta a un reporte: avisos y citas. Sirve para la bandeja de «Hoy».
 function faltasInc(i) {
@@ -3492,7 +3563,7 @@ function tabHoy() {
       <button type="button" class="hoy-flecha" id="hd-sig" aria-label="Día siguiente" ${esHoy ? 'disabled' : ''}>›</button>
       ${esHoy ? '' : '<button type="button" class="btn linea chico" id="hd-hoy">Volver a hoy</button>'}</div>
     <div class="resumen hoy-res"><button type="button" data-ir="hoy-solo" aria-pressed="${verDia}"><b>${deHoy}</b>reportes ${deDia}${pendDia ? `<small class="hoy-pend">${pendDia} con avisos pendientes</small>` : ''}</button><button type="button" data-ir="hoy-hacer"><b>${porHacer.length}</b>por hacer</button><button type="button" data-ir="cv-citas"><b>${citasHoy.length}</b>citas ${deDia}</button><button type="button" data-ir="cv-msj"><b>${msj}</b>mensajes ${deDia}</button></div>
-    <div class="fila-btn"><button type="button" class="btn oro" id="cv-nueva">Registrar incidencia</button>${nAvisar() ? `<button type="button" class="btn linea" id="cv-ir-av">📲 Avisos a familias en serie (${nAvisar()})</button>` : ''}<button type="button" class="btn linea" id="cv-ir-lk">🔗 Links del personal</button></div>
+    <div class="fila-btn"><button type="button" class="btn oro" id="cv-nueva">Registrar incidencia</button>${nAvisar() ? `<button type="button" class="btn linea" id="cv-ir-av">📲 Avisos a familias en serie (${nAvisar()})</button>` : ''}<button type="button" class="btn linea" id="cv-ir-lk">🔗 Links del personal</button>${deHoy ? `<button type="button" class="btn linea" id="cv-parte">📄 Reportes ${deDia} para el director</button>` : ''}</div>
     <div class="fila-btn" style="margin:.2rem 0 0"><small class="ayuda" style="align-self:center">Mostrar reportes de:</small>${[['7', 'Última semana'], ['30', 'Último mes'], ['todo', 'Todos']].map(([k, t]) => `<button type="button" class="btn ${(cvA.hRango || '7') === k ? 'oro' : 'linea'} chico" data-hr="${k}">${t}</button>`).join('')}</div></div>
     ${citasHoy.length || proxCitas.length ? `<div class="tarjeta"><h3 style="margin:0 0 .3rem">📅 Citas de esta semana</h3>${[...new Set([...citasHoy, ...proxCitas])].map(i => `<p style="margin:.2rem 0"><b>${i.cita.fecha === hoy ? 'Hoy' : fTab(i.cita.fecha)}, ${hora12(i.cita.hora)}</b> · ${esc(titulo(nomInc(i)))} <small>· ${esc(grpInc(i).replace(/^(\d)/, '$1.° '))} · con ${esc(i.cita.con || '—')}</small> ${i.cita.fecha <= hoy ? `<button type="button" class="btn linea chico" data-inc-res="${i.id}">Anotar cómo fue</button>` : ''}</p>`).join('')}</div>` : ''}
     ${verDia ? `<div class="tarjeta" id="hoy-solo" style="border:2px solid var(--oro, #E3B85C)"><div class="fila-btn" style="justify-content:space-between;align-items:center;margin:0 0 .4rem"><h2 style="margin:0">📋 Reportes ${deDia} (${deHoy})</h2>
@@ -3505,6 +3576,7 @@ function tabHoy() {
   $('#cv-nueva').addEventListener('click', () => formIncidencia());
   $('#cv-ir-av')?.addEventListener('click', () => { estado.pestana = 'cv-avisar'; panelDirectivo(); });
   $('#cv-ir-lk').addEventListener('click', () => linksMaestros());
+  $('#cv-parte')?.addEventListener('click', () => parteDia(dia));
   p.querySelectorAll('[data-hr]').forEach(b => b.addEventListener('click', () => { cvA.hRango = b.dataset.hr; tabHoy(); }));
   p.querySelectorAll('[data-ir]').forEach(b => b.addEventListener('click', () => { const t = b.dataset.ir; if (t === 'hoy-hacer') $('#hoy-hacer').scrollIntoView({ behavior: 'smooth' }); else if (t === 'hoy-solo') { cvA.hSoloHoy = !cvA.hSoloHoy; tabHoy(); if (cvA.hSoloHoy) $('#hoy-solo')?.scrollIntoView({ behavior: 'smooth' }); } else { estado.pestana = t; panelDirectivo(); } }));
   $('#hoy-todos')?.addEventListener('click', () => { cvA.hSoloHoy = false; tabHoy(); });
