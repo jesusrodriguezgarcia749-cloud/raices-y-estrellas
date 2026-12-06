@@ -1625,7 +1625,7 @@ function pdfConcentrado(d, grupos) {
 function panelDirectivo() {
   const nRev = totalRevision();
   const cv = esCV(estado.pestana);
-  const tabs = cv ? CV_TABS.map(([id, t]) => [id, id === 'cv-avisar' && incA.lista ? `${t}${(n => n ? ` <span class="badge">${n}</span>` : '')(nAvisar())}` : t])
+  const tabs = cv ? CV_TABS.map(([id, t]) => [id, id === 'cv-avisar' && incA.lista ? `${t}${(n => n ? ` <span class="badge">${n}</span>` : '')(nAvisar())}` : id === 'cv-seg' && incA.lista ? `${t}${(n => n ? ` <span class="badge">${n}</span>` : '')((incA.lista || []).filter(sinSegInc).length)}` : t])
     : [['tablero', 'Tablero'], ['revision', `Revisión${nRev ? ` <span class="badge">${nRev}</span>` : ''}`], ['calendario', 'Calendario'], ['responsables', 'Responsables'], ['analisis', 'Análisis'], ['alumnos', 'Alumnos'], ['maestros', 'Maestros'], ['datos', 'Ajustes']];
   const foco = document.activeElement && document.activeElement.id === 'filtro-alumnos';
   vista.innerHTML = `<nav class="areas" aria-label="Áreas"><button type="button" data-area="lectura" aria-pressed="${!cv}">📖 Raíces y Estrellas<small>Comprensión lectora</small></button><button type="button" data-area="cv" aria-pressed="${cv}">🤝 Convivencia y familias<small>Reportes, citas y mensajes a papás</small></button></nav>
@@ -1638,7 +1638,7 @@ function panelDirectivo() {
   vista.querySelectorAll('[data-area]').forEach(b => b.addEventListener('click', () => { const a = b.dataset.area === 'cv'; if (a === cv) return; if (estado.pestana === 'reportes') soltarReporte(); estado.pestana = a ? 'cv-hoy' : 'tablero'; panelDirectivo(); }));
   vista.querySelectorAll('.pestanas button').forEach(b => b.addEventListener('click', () => { if (estado.pestana === 'reportes' && b.dataset.t !== 'reportes') soltarReporte(); if (b.dataset.t === 'cv-alumno') cvA.alumno = null; estado.pestana = b.dataset.t; panelDirectivo(); }));
   ({ tablero: () => tablero($('#panel')), revision: tabRevision, analisis: tabAnalisis, calendario: tabCalendario, responsables: () => vistaResponsables($('#panel')), alumnos: tabAlumnos, reportes: tabReportes, incidencias: tabIncidencias, maestros: tabMaestros, datos: tabDatos,
-    'cv-hoy': tabHoy, 'cv-alumno': tabAlumno, 'cv-docs': tabDocs, 'cv-grupo': tabGrupo, 'cv-avisar': tabAvisar, 'cv-citas': tabCitas, 'cv-agenda': tabDirectorio, 'cv-personal': tabPersonal, 'cv-msj': tabMensajes, 'cv-links': tabLinks, 'cv-eia': tabResultadosEIA })[estado.pestana]();
+    'cv-hoy': tabHoy, 'cv-alumno': tabAlumno, 'cv-seg': tabSeguimiento, 'cv-docs': tabDocs, 'cv-grupo': tabGrupo, 'cv-avisar': tabAvisar, 'cv-citas': tabCitas, 'cv-agenda': tabDirectorio, 'cv-personal': tabPersonal, 'cv-msj': tabMensajes, 'cv-links': tabLinks, 'cv-eia': tabResultadosEIA })[estado.pestana]();
   if (cv) vigilarSubnav(); else subObs?.disconnect();
   if (foco) { const f = $('#filtro-alumnos'); f.focus(); f.setSelectionRange(f.value.length, f.value.length); }
 }
@@ -3636,7 +3636,7 @@ function hojaContactos() {
    Cada mensaje que sale de aquí queda en contactos/{CURP}.msgs (historial por familia) y en el reporte
    (avisoFam / cita.enviado), así lo ven el maestro que reportó y el tutor en su concentrado.
    ====================================================================== */
-const CV_TABS = [['cv-hoy', 'Hoy'], ['cv-alumno', 'Alumnos'], ['cv-avisar', 'Familias'], ['cv-personal', 'Personal'], ['cv-docs', 'Documentos']];
+const CV_TABS = [['cv-hoy', 'Hoy'], ['cv-alumno', 'Alumnos'], ['cv-seg', 'Seguimiento'], ['cv-avisar', 'Familias'], ['cv-personal', 'Personal'], ['cv-docs', 'Documentos']];
 // Sub-pestañas: Familias junta avisos, citas, agenda y mensajes; Tutores junta el semáforo por grupo y los links.
 const CV_SUB = {
   'cv-alumno': [['cv-alumno', 'Expediente'], ['incidencias', 'Incidencias'], ['reportes', 'Reporte general']],
@@ -3740,6 +3740,114 @@ function avisosHoyExtra(hoy) {
   R.forEach(r => { const no = r.materias.filter(m => !(r.enviados || {})[m.id] && !/sin docente/i.test(m.docente || '')); if (!no.length) return;
     out.push(`<p style="margin:.3rem 0">📝 Reporte general de <b>${esc(titulo(r.alumno.nombre))}</b> (${r.alumno.grado}.° ${esc(r.alumno.grupo)}): ${r.limite < hoy ? `<b style="color:var(--rojo)">venció el ${fTab(r.limite)}</b>` : r.limite === hoy ? '<b>vence hoy</b>' : 'vence mañana'} · faltan ${no.length} maestro${no.length === 1 ? '' : 's'}. <button type="button" class="btn linea chico" data-hx-rep="${r.id}">Ver y recordarles</button></p>`); });
   return out.length ? `<div class="tarjeta" style="border-left:4px solid var(--oro, #E3B85C)"><h3 style="margin:0 0 .3rem">📌 También pendiente</h3>${out.join('')}${R.length > 1 ? '<div class="fila-btn" style="margin:.3rem 0 0"><button type="button" class="btn linea chico" id="hx-rg">¿Quién falta en todos los reportes generales?</button></div>' : ''}</div>` : '';
+}
+/* ---------- Seguimiento: concentrado de casos con sus pasos en colores (como el concentrado de calificaciones) ---------- */
+// Cada caso tiene ocho pasos. Estado: ok (hecho), pe (en proceso), no (falta), na (no aplica).
+const PASOS_SEG = [['fam', 'Familia', 'Familia avisada'], ['tut', 'Tutor', 'Tutor avisado'], ['rep', 'Reportó', 'Respuesta a quien reportó'], ['cit', 'Citatorio', 'Citatorio enviado'], ['cita', 'Cita', 'Cómo fue la cita'], ['mae', 'Maestro', 'Lo que anotó el maestro'], ['tan', 'Tutor anotó', 'Lo que anotó el tutor'], ['fin', 'Cerrado', 'Caso cerrado']];
+const SEG_TXT = { ok: 'hecho', pe: 'en proceso', no: 'falta', na: 'no aplica' };
+function pasosInc(i) {
+  const hoy = hoyISO(), dias = habilesEntre(i.fecha || hoy, hoy), S = segBase(i), c = i.cita, R = responsablesInc(i);
+  const repDoc = R.find(r => !r.tutor), tl = linkTutor(grpInc(i)), cerrado = estInc(i) === 'atendido';
+  const P = {};
+  P.fam = avisadoInc(i) ? ['ok'] : i.noAvisar ? ['na', 'No requiere aviso'] : cerrado ? ['na'] : [dias >= 1 ? 'no' : 'pe', 'Falta avisar a la familia'];
+  P.tut = i.avisoTutor || reportaEsTutor(i) ? ['ok'] : i.atiende === 'tutor' && TUTORES[grpInc(i)] ? ['no', 'Se turnó al tutor y no se le ha avisado'] : ['na', 'Opcional'];
+  P.rep = !reportaExterno(i) ? ['na'] : i.avisoReporta ? ['ok'] : [cerrado || avisadoInc(i) ? 'no' : 'pe', `Falta contarle a ${titulo((i.reporta || '').split(' ')[0])} cómo va`];
+  P.cit = !c ? ['na'] : c.enviado || c.resultado ? ['ok'] : ['no', c.porConfirmar ? 'Falta confirmar la cita' : 'Falta enviar el citatorio'];
+  P.cita = !c ? ['na'] : c.resultado === 'asistio' ? ['ok', 'La familia asistió'] : c.resultado === 'noasistio' ? ['no', `La familia no vino a la cita del ${fTab(c.fecha)}`] : c.resultado === 'reprogramada' ? ['pe', 'Se reprogramó'] : c.fecha < hoy ? ['no', `La cita fue el ${fTab(c.fecha)} y nadie anotó cómo fue`] : ['pe', `Cita el ${fTab(c.fecha)}`];
+  P.mae = !repDoc ? ['na'] : S.some(a => a.docente || a.token === repDoc.lk.id) ? ['ok'] : cerrado ? ['na'] : [dias > DIAS_SIN_SEG ? 'no' : 'pe', `${repDoc.nom} no ha anotado qué hizo`];
+  P.tan = !tl ? ['na', 'El tutor no tiene link'] : S.some(a => a.tutor) ? ['ok'] : cerrado ? ['na'] : [dias > DIAS_SIN_SEG ? 'no' : 'pe', `${titulo(TUTORES[grpInc(i)] || 'El tutor')} no ha anotado qué hizo`];
+  P.fin = cerrado ? ['ok'] : sinSegInc(i) ? ['no', `Atorado: sin movimiento desde el ${fTab(ultMovInc(i))}`] : ['pe'];
+  return P;
+}
+const celdaSeg = (i, k, P, chico) => { const [e, t] = P[k], lab = PASOS_SEG.find(x => x[0] === k);
+  return `<button type="button" class="sg-c sg-${e}" data-sgc="${i.id}|${k}" title="${esc(`${lab[2]}: ${SEG_TXT[e]}${t ? '. ' + t : ''}`)}" aria-label="${esc(`${lab[2]}: ${SEG_TXT[e]}`)}">${chico ? (e === 'ok' ? '✓' : e === 'no' ? '!' : e === 'pe' ? '…' : '·') : esc(k === 'cita' && i.cita ? `Cita ${fTab(i.cita.fecha)}` : lab[1])}</button>`; };
+function tabSeguimiento() {
+  if (!cvCargar('cv-seg')) return;
+  const p = $('#panel'), f = cvA.seg ||= { vista: 'caso', g: 'todos', m: 'todos', k: '', cerr: false, tabla: innerWidth >= 900, abierto: null };
+  const todos = (incA.lista || []).filter(i => f.cerr || estInc(i) !== 'atendido').map(i => ({ i, P: pasosInc(i) }));
+  const cuenta = k => todos.filter(x => x.P[k][0] === 'no').length;
+  const met = [['', todos.length, `caso${todos.length === 1 ? '' : 's'} ${f.cerr ? 'en total' : 'abiertos'}`, ''], ['fam', cuenta('fam'), 'familias sin avisar', 'no'], ['cita', cuenta('cita'), 'citas sin resultado o sin asistir', 'no'], ['mae', cuenta('mae'), 'sin nota del maestro', 'no'], ['tan', cuenta('tan'), 'sin nota del tutor', 'no'], ['fin', cuenta('fin'), `atorados, más de ${DIAS_SIN_SEG} días`, 'no']];
+  const maestros = [...new Set(todos.map(x => x.i.reporta).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+  let L = todos.filter(x => (f.g === 'todos' || grpInc(x.i) === f.g) && (f.m === 'todos' || x.i.reporta === f.m) && (!f.k || x.P[f.k][0] === 'no'));
+  // Casos del mismo alumno juntos; primero los alumnos con más pasos en rojo.
+  const rojos = x => Object.values(x.P).filter(v => v[0] === 'no').length, porAl = {};
+  L.forEach(x => (porAl[claveAl(x.i)] ||= []).push(x));
+  L = Object.values(porAl).map(A => A.sort((a, b) => (b.i.fecha || '').localeCompare(a.i.fecha || ''))).sort((a, b) => b.reduce((n, x) => n + rojos(x), 0) - a.reduce((n, x) => n + rojos(x), 0) || nomInc(a[0].i).localeCompare(nomInc(b[0].i), 'es')).flat();
+  const gs = [...new Set((incA.lista || []).map(grpInc).filter(Boolean))].sort();
+  const leyenda = `<p class="sg-ley"><span class="sg-c sg-ok">hecho</span><span class="sg-c sg-pe">en proceso</span><span class="sg-c sg-no">falta</span><span class="sg-c sg-na">no aplica</span> <small>Toca una casilla para resolverla.</small></p>`;
+  const detalle = i => f.abierto === i.id ? `<div class="sg-det">${filaInc(i, true)}</div>` : '';
+  const motivo = i => esConf(i) ? 'Confidencial' : (i.tipos || []).join(', ') || 'Reporte';
+  let cuerpo = '';
+  if (f.vista === 'caso') {
+    cuerpo = !L.length ? '<div class="tarjeta"><p class="vacio">✅ Nada que mostrar con estos filtros.</p></div>' : f.tabla
+      ? `<div class="tarjeta sg-tab-wrap"><table class="sg-tab"><thead><tr><th>Alumno</th><th>Caso</th>${PASOS_SEG.map(([, c, l]) => `<th title="${esc(l)}">${esc(c)}</th>`).join('')}</tr></thead><tbody>${L.map((x, n) => { const prev = L[n - 1], mismo = prev && claveAl(prev.i) === claveAl(x.i);
+          return `<tr class="${mismo ? 'sg-mismo' : ''}"><td>${mismo ? '<small class="ayuda">↳ mismo alumno</small>' : `<button type="button" class="btn-texto sg-al" data-sga="${x.i.id}"><b>${esc(titulo(nomInc(x.i)))}</b></button><br><small>${gNomInc(grpInc(x.i))}</small>`}</td>
+            <td><button type="button" class="btn-texto" data-sga="${x.i.id}" style="text-align:left">${esc(motivo(x.i))}</button><br><small>${esc(x.i.reporta || '—')} · ${fTab(x.i.fecha)}</small></td>${PASOS_SEG.map(([k]) => `<td>${celdaSeg(x.i, k, x.P, true)}</td>`).join('')}</tr>${f.abierto === x.i.id ? `<tr><td colspan="${PASOS_SEG.length + 2}">${detalle(x.i)}</td></tr>` : ''}`; }).join('')}</tbody></table></div>`
+      : L.map((x, n) => { const prev = L[n - 1], mismo = prev && claveAl(prev.i) === claveAl(x.i);
+          return `<div class="tarjeta sg-caso${mismo ? ' sg-mismo' : ''}"><div style="display:flex;justify-content:space-between;gap:.5rem"><button type="button" class="btn-texto sg-al" data-sga="${x.i.id}"><b>${esc(titulo(nomInc(x.i)))}</b></button><small>${gNomInc(grpInc(x.i))}</small></div>
+          <p class="sg-sub">${esc(motivo(x.i))} · reportó ${esc(x.i.reporta || '—')}${x.i.asignatura ? ` (${esc(x.i.asignatura)})` : ''} · ${fTab(x.i.fecha)}</p>
+          <div class="sg-pasos">${PASOS_SEG.map(([k]) => celdaSeg(x.i, k, x.P, false)).join('')}</div>${detalle(x.i)}</div>`; }).join('');
+  } else {
+    // Por maestro o por grupo: qué debe cada quien, con un solo mensaje para pedirle todo.
+    const deudas = [];
+    if (f.vista === 'maestro') {
+      const por = {}; L.forEach(x => { const r = responsablesInc(x.i).find(y => !y.tutor); if (!r) return; const falta = [x.P.cita[0] === 'no' && x.i.cita && !x.i.cita.resultado ? `cómo fue la cita del ${fTab(x.i.cita.fecha)}` : '', x.P.mae[0] === 'no' ? 'qué hizo con el caso' : ''].filter(Boolean); if (!falta.length) return; (por[r.lk.id] ||= { r, I: [] }).I.push({ i: x.i, falta }); });
+      deudas.push(...Object.values(por).sort((a, b) => b.I.length - a.I.length));
+    } else {
+      const por = {}; L.forEach(x => { const g = grpInc(x.i), tl = linkTutor(g); if (!tl || x.P.tan[0] !== 'no') return; (por[g] ||= { r: { nom: titulo(TUTORES[g] || tl.maestro), lk: tl, tutor: true, donde: '«Mi grupo»' }, g, I: [] }).I.push({ i: x.i, falta: ['qué hizo como tutor(a)'] }); });
+      deudas.push(...Object.values(por).sort((a, b) => a.g.localeCompare(b.g)));
+    }
+    cuerpo = `<div class="tarjeta">${deudas.length ? deudas.map((d, k) => `<div class="rep-fila" style="display:block"><div style="display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;align-items:center"><span><b>${esc(d.r.nom)}</b> <small>· ${d.g ? `tutor(a) de ${gNomInc(d.g)}` : 'reportó'} · ${d.I.length} caso${d.I.length === 1 ? '' : 's'} pendiente${d.I.length === 1 ? '' : 's'}</small></span><button type="button" class="btn oro chico" data-sgp="${k}">📲 Pedirle todo</button></div>
+      <ul class="sg-deuda">${d.I.map(({ i, falta }) => `<li><button type="button" class="btn-texto" data-ir-al="${esc(claveAl(i))}">${esc(titulo(nomInc(i)))}</button> <small>(${gNomInc(grpInc(i))}, ${fTab(i.fecha)}): falta ${esc(falta.join(' y '))}${(i.pideSeg || []).length ? ` · ya se pidió ${i.pideSeg.length} ${i.pideSeg.length === 1 ? 'vez' : 'veces'}` : ''}</small></li>`).join('')}</ul></div>`).join('') : `<p class="vacio">✅ ${f.vista === 'maestro' ? 'Ningún maestro debe anotaciones' : 'Ningún tutor debe anotaciones'} con estos filtros.</p>`}</div>`;
+    cvA.segDeudas = deudas;
+  }
+  p.innerHTML = `<div class="tarjeta"><h2>📋 Seguimiento de casos</h2>
+    <div class="sg-met">${met.map(([k, n, t, c]) => `<button type="button" class="sg-m${f.k === k && k ? ' sel' : ''}" data-sgk="${k}"><b${n && c ? ' style="color:var(--rojo)"' : ''}>${n}</b><span>${t}</span></button>`).join('')}</div>
+    <div class="fila-btn" style="margin:.6rem 0 .2rem">${[['caso', 'Por caso'], ['maestro', 'Por maestro'], ['grupo', 'Por grupo (tutores)']].map(([k, t]) => `<button type="button" class="btn ${f.vista === k ? 'oro' : 'linea'} chico" data-sgv="${k}">${t}</button>`).join('')}${f.vista === 'caso' ? `<button type="button" class="btn linea chico" id="sg-tabla">${f.tabla ? '🗂️ Ver en tarjetas' : '📊 Ver en tabla'}</button>` : ''}<button type="button" class="btn linea chico" id="sg-imp">🖨️ Imprimir</button></div>
+    <div class="rp-nums"><div class="campo"><label for="sg-g">Grupo</label><select id="sg-g"><option value="todos">Todos</option>${gs.map(g => `<option value="${g}" ${f.g === g ? 'selected' : ''}>${gNomInc(g)}</option>`).join('')}</select></div>
+      <div class="campo"><label for="sg-mm">Quién reportó</label><select id="sg-mm"><option value="todos">Todos</option>${maestros.map(m => `<option ${f.m === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></div></div>
+    <label class="check"><input type="checkbox" id="sg-cerr" ${f.cerr ? 'checked' : ''}> Ver también los casos cerrados</label>
+    ${f.k ? `<p style="margin:.3rem 0 0">Mostrando solo: <b>${esc(met.find(m => m[0] === f.k)[2])}</b> <button type="button" class="btn-texto" id="sg-quitar" style="color:var(--corteza)">quitar filtro</button></p>` : ''}
+    ${f.vista === 'caso' ? leyenda : ''}</div>${cuerpo}`;
+  const aqui = () => { if (estado.pestana === 'cv-seg') tabSeguimiento(); };
+  p.querySelectorAll('[data-sgk]').forEach(b => b.addEventListener('click', () => { f.k = f.k === b.dataset.sgk ? '' : b.dataset.sgk; f.vista = 'caso'; aqui(); }));
+  p.querySelectorAll('[data-sgv]').forEach(b => b.addEventListener('click', () => { f.vista = b.dataset.sgv; if (f.vista !== 'caso') f.k = ''; aqui(); }));
+  $('#sg-tabla')?.addEventListener('click', () => { f.tabla = !f.tabla; aqui(); });
+  $('#sg-quitar')?.addEventListener('click', () => { f.k = ''; aqui(); });
+  $('#sg-g').addEventListener('change', e => { f.g = e.target.value; aqui(); });
+  $('#sg-mm').addEventListener('change', e => { f.m = e.target.value; aqui(); });
+  $('#sg-cerr').addEventListener('change', e => { f.cerr = e.target.checked; aqui(); });
+  $('#sg-imp').addEventListener('click', () => imprimirSeguimiento(L));
+  p.querySelectorAll('[data-sga]').forEach(b => b.addEventListener('click', () => { f.abierto = f.abierto === b.dataset.sga ? null : b.dataset.sga; const y = scrollY; aqui(); scrollTo(0, y); }));
+  p.querySelectorAll('[data-sgc]').forEach(b => b.addEventListener('click', () => accionPaso(...b.dataset.sgc.split('|'), aqui)));
+  p.querySelectorAll('[data-sgp]').forEach(b => b.addEventListener('click', () => pedirTodo(cvA.segDeudas[+b.dataset.sgp], aqui)));
+  ligarIrAl(p); ligarBotonesInc(p, () => { cerrarModal(); aqui(); });
+}
+// Tocar una casilla: hace lo que falta en ese paso (o abre el caso si ya está hecho).
+function accionPaso(id, k, alVolver) {
+  const i = (incA.lista || []).find(z => z.id === id); if (!i) return;
+  const e = pasosInc(i)[k][0];
+  if (e === 'ok' || e === 'na') { cvA.seg.abierto = id; alVolver(); return; }
+  if (k === 'fam') return enviarAFamilia([i], alVolver);
+  if (k === 'tut') return avisarTutor(i, alVolver);
+  if (k === 'rep') return avisarReporta(i, alVolver);
+  if (k === 'cit') return enviarCitatorio(i, alVolver);
+  if (k === 'cita') return abrirModal('Cómo fue la cita', `<p>${esc(pasosInc(i).cita[1] || '')}</p><div class="fila-btn"><button type="button" class="btn oro" id="pc-yo">Anotarlo yo</button><button type="button" class="btn linea" id="pc-pide">📲 Pedírselo a quien citó</button></div>`), $('#pc-yo').addEventListener('click', () => formCita(i, alVolver, true)), $('#pc-pide').addEventListener('click', () => pedirSeguimiento(i, alVolver));
+  if (k === 'mae' || k === 'tan') return pedirSeguimiento(i, alVolver);
+  if (k === 'fin') return formAtencion(i, alVolver);
+}
+// Un solo mensaje con todos los casos pendientes de un maestro o tutor.
+async function pedirTodo(d, alVolver) {
+  const txt = `Estimado(a) maestro(a) ${d.r.nom}: le pido por favor anotar el seguimiento de ${d.I.length === 1 ? 'este caso' : `estos ${d.I.length} casos`}. En su link, entre a ${d.r.donde} y toque «Registrar lo que hice» en cada uno${d.r.tutor ? '' : ' (si hubo cita, también «Anotar cómo fue la cita»)'}:\n\n${d.I.map(({ i, falta }) => `• *${titulo(nomInc(i))}*, ${gNomInc(grpInc(i))}, reporte del ${fTab(i.fecha)}: falta ${falta.join(' y ')}.`).join('\n')}\n\n${urlLinkPersonal(d.r.lk.id)}\n\nQueda en el expediente de cada alumno con su nombre. Gracias.\n${estado.config?.subdirector || 'Subdirección'}`;
+  await cargarTelPersonal(); abrirWA(d.r.nom, txt);
+  const t = new Date().toISOString();
+  for (const { i } of d.I) { const ps = [...(i.pideSeg || []), { t, a: d.r.nom }]; try { await updateDoc(refInc(i), { pideSeg: ps }); i.pideSeg = ps; } catch (e) { console.warn(e); } }
+  bitacora('se pidió seguimiento de varios casos', `${d.r.nom} (${d.I.length})`); aviso(`Mensaje listo para ${d.r.nom}. Quedó registrado que se le pidió.`); alVolver();
+}
+function imprimirSeguimiento(L) {
+  const sim = { ok: '✓', pe: '…', no: '✗', na: '—' };
+  imprimir(`<section class="hoja-imp rg">${cabEscuela()}<h1>Seguimiento de casos</h1><p>Al ${fechaLarga(new Date())} · ${L.length} caso${L.length === 1 ? '' : 's'}. ✓ hecho · … en proceso · ✗ falta · — no aplica.</p>
+    <table style="font-size:8.5pt"><thead><tr><th>Alumno</th><th>Caso</th>${PASOS_SEG.map(([, c]) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${L.map(x => `<tr><td class="izq">${esc(titulo(nomInc(x.i)))}<br>${gNomInc(grpInc(x.i))}</td><td class="izq">${esc(esConf(x.i) ? 'Confidencial' : (x.i.tipos || []).join(', '))}<br>${esc(x.i.reporta || '—')}, ${fTab(x.i.fecha)}</td>${PASOS_SEG.map(([k]) => `<td>${sim[x.P[k][0]]}</td>`).join('')}</tr>`).join('')}</tbody></table></section>`);
 }
 /* ---------- Documentos: todo lo que se imprime o se manda a la Dirección y a los tutores ---------- */
 // Registro de envíos mensuales al director (config/envios), para recordarlo en «Hoy».
