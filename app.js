@@ -15,6 +15,9 @@ const CUENTAS = { directivo: 'directivos@est17.mx', maestro: 'maestros@est17.mx'
 const INICIO_CICLO = SEMANAS[0].inicio;
 
 window.__rye_modulo = true;
+// Lo que se compartió desde WhatsApp («Compartir» y luego «Raíces y Estrellas») llega en la dirección; se guarda para después de entrar.
+(() => { const q = new URLSearchParams(location.search), t = [q.get('titulo'), q.get('texto'), q.get('enlace')].filter(Boolean).join('\n').trim();
+  if (t) { try { sessionStorage.setItem('rye_compartido', t); } catch { /* */ } history.replaceState(null, '', location.pathname); } })();
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
@@ -138,7 +141,7 @@ onAuthStateChanged(auth, usuario => {
   if (!estado.rol) { signOut(auth); return; }
   $('#cab-usuario').hidden = false;
   iniciarSync();
-  if (estado.rol === 'directivo') { estado.nombre = 'Directivo'; $('#cab-nombre').textContent = 'Panel directivo'; refrescar = panelDirectivo; panelDirectivo(); }
+  if (estado.rol === 'directivo') { estado.nombre = 'Directivo'; $('#cab-nombre').textContent = 'Panel directivo'; refrescar = panelDirectivo; panelDirectivo(); setTimeout(revisarCompartido, 400); }
   else { estado.nombre = localStorage.getItem('rye_docente'); refrescar = pantallaDocente; pantallaDocente(); }
 });
 $('#btn-salir').addEventListener('click', async () => {
@@ -3246,12 +3249,14 @@ function tabAlumno() {
   const msgs = (c?.msgs || []).slice().sort((x, y) => (y.t || '').localeCompare(x.t || ''));
   let lec = null; try { if (a) { const st = statsAlumno(a, semanasDe({ tipo: 'rango', desde: INICIO_CICLO, hasta: hoy })); if (st.cal.length) lec = st; } } catch { /* sin datos de lectura */ }
   const porTipo = {}; L.forEach(i => (esConf(i) ? ['Confidencial'] : i.tipos || ['Otro']).forEach(t => porTipo[t] = (porTipo[t] || 0) + 1));
-  const fam = respuestaFamilia(L, msgs);
+  const resp = (c?.resp || []).slice().sort((x, y) => (y.fecha || '').localeCompare(x.fecha || ''));
+  const fam = respuestaFamilia(L, msgs, resp);
   // Historial: todo lo que pasó con el alumno, lo más reciente primero.
   const hist = [
     ...L.map(i => ({ f: i.fecha, ic: '📋', t: `Incidencia: ${esConf(i) ? 'asunto confidencial' : (i.tipos || []).join(', ') || 'reporte'}`, d: `Reporta ${i.reporta || '—'}${i.asignatura ? `, ${i.asignatura}` : ''} · ${estTxt(i)}`, inc: i.id })),
     ...L.filter(i => i.cita).map(i => ({ f: i.cita.fecha, ic: '📅', t: `Cita con la familia, ${hora12(i.cita.hora)}`, d: i.cita.resultado ? `La familia ${RES_CITA[i.cita.resultado] || i.cita.resultado}` : i.cita.enviado ? 'Citatorio enviado' : 'Citatorio por enviar', inc: i.id })),
-    ...L.flatMap(i => segBase(i).filter(x => x.autor && x.que).map(x => ({ f: x.fecha, ic: '✍️', t: `${x.autor}${x.rol ? `, ${x.rol}` : ''}`, d: x.que, inc: i.id }))),
+    ...L.flatMap(i => segBase(i).filter(x => x.autor && x.que && !(x.familia && resp.length)).map(x => ({ f: x.fecha, ic: '✍️', t: `${x.autor}${x.rol ? `, ${x.rol}` : ''}`, d: x.que, inc: i.id }))),
+    ...resp.map(r => ({ f: r.fecha, ic: '📩', t: `Respuesta de la familia: ${(TIPOS_RESP.find(x => x[0] === r.tipo) || [, 'otra respuesta'])[1].toLowerCase()}`, d: `«${r.texto}»`, inc: r.inc || null })),
     ...msgs.map(m => ({ f: fLoc(m.t), ic: '💬', t: `${TIPO_MSG[m.tipo] || 'Mensaje'} a la familia${m.canal && m.canal !== 'wa' ? ` (por ${CANAL[m.canal]})` : ''}`, d: m.resumen || '' })),
     ...R.map(r => ({ f: r.creadoISO, ic: '📝', t: `Reporte general de sus maestros${r.estado === 'abierto' ? ' (abierto)' : ''}`, d: `${Object.keys(r.enviados || {}).length} de ${r.materias.length} asignaturas llenas`, rep: r.id })),
   ].filter(x => x.f).sort((x, y) => (y.f || '').localeCompare(x.f || ''));
@@ -3263,7 +3268,7 @@ function tabAlumno() {
     <div class="resumen" style="margin-top:.6rem"><div><b>${L.length}</b>incidencias</div><div${pend.length ? ' class="mal"' : ''}><b>${pend.length}</b>sin cerrar</div><div><b>${aten.length}</b>atendidas</div><div><b>${msgs.length}</b>mensajes a la familia</div>${lec ? `<div><b>${r1(lec.prom)}</b>comprensión lectora</div>` : ''}</div>
     ${L.length ? `<p style="margin:.5rem 0 0;padding:.45rem .7rem;border-radius:10px;background:${fam.alerta ? '#FBEAEA' : '#EEF5EE'}">👪 <b>Respuesta de la familia:</b> ${esc(fam.txt)}${fam.alerta ? `<br><b style="color:var(--rojo)">⚠️ ${esc(fam.alerta)}</b>` : ''}</p>` : ''}
     ${Object.keys(porTipo).length ? `<p class="ayuda" style="margin:.4rem 0 0">${Object.entries(porTipo).sort((x, y) => y[1] - x[1]).map(([t, n]) => `${esc(t)}: ${n}`).join(' · ')}</p>` : ''}
-    <div class="fila-btn" style="margin-top:.6rem">${curp ? '<button type="button" class="btn oro chico" id="al-inc">Registrar incidencia</button><button type="button" class="btn linea chico" id="al-msg">💬 Mensaje a la familia</button>' : ''}${L.length ? '<button type="button" class="btn linea chico" id="al-fam">📲 Avisar reportes a la familia</button>' : ''}${curp ? '<button type="button" class="btn linea chico" id="al-rep">📝 Pedir reporte general</button>' : ''}${L.length ? '<button type="button" class="btn linea chico" id="al-imp">🖨️ Imprimir expediente</button>' : ''}</div></div>
+    <div class="fila-btn" style="margin-top:.6rem">${curp ? '<button type="button" class="btn oro chico" id="al-inc">Registrar incidencia</button><button type="button" class="btn linea chico" id="al-msg">💬 Mensaje a la familia</button><button type="button" class="btn linea chico" id="al-resp">📩 Anotar respuesta de la familia</button>' : ''}${L.length ? '<button type="button" class="btn linea chico" id="al-fam">📲 Avisar reportes a la familia</button>' : ''}${curp ? '<button type="button" class="btn linea chico" id="al-rep">📝 Pedir reporte general</button>' : ''}${L.length ? '<button type="button" class="btn linea chico" id="al-imp">🖨️ Imprimir expediente</button>' : ''}</div></div>
   <div class="tarjeta"><h3 style="margin:0 0 .4rem">🔴 Lo pendiente</h3>
     ${pend.length || citas.length || Rab.length ? `${Rab.map(r => { const no = r.materias.filter(m => !(r.enviados || {})[m.id] && !/sin docente/i.test(m.docente || '')); return `<div class="rep-fila" style="display:block"><b>📝 Reporte general abierto</b> <small>· ${Object.keys(r.enviados || {}).length} de ${r.materias.length} asignaturas${r.limite ? ` · entrega: ${fCorta(r.limite)}${r.limite < hoy && no.length ? ' <b style="color:var(--rojo)">(vencido)</b>' : ''}` : ''}</small>${no.length ? `<br><small>Faltan: ${esc(no.map(m => m.docente).join(', '))}</small>` : ''} <button type="button" class="btn linea chico" data-al-rep="${r.id}">Abrir</button></div>`; }).join('')}
       ${pend.map(i => filaInc(i, false)).join('')}` : '<p class="vacio">✅ Nada pendiente con este alumno.</p>'}</div>
@@ -3277,6 +3282,7 @@ function tabAlumno() {
   $('#al-cont')?.addEventListener('click', () => formContacto(curp, aqui));
   $('#al-inc')?.addEventListener('click', () => formIncidencia(null, aqui, curp));
   $('#al-msg')?.addEventListener('click', () => formMensaje(curp, aqui));
+  $('#al-resp')?.addEventListener('click', () => formRespuesta('', k));
   $('#al-fam')?.addEventListener('click', () => enviarAFamilia(L.slice().reverse(), aqui));
   $('#al-rep')?.addEventListener('click', () => { estado.pestana = 'reportes'; panelDirectivo(); setTimeout(() => { try { formNuevoReporte(curp); } catch { /* */ } }, 400); });
   $('#al-imp')?.addEventListener('click', () => imprimirExpediente(L.slice().reverse(), nom, g));
@@ -3285,16 +3291,16 @@ function tabAlumno() {
   ligarBotonesInc(p, () => { cerrarModal(); aqui(); });
 }
 // Evidencia de cómo responde la familia: avisos enviados, citas a las que vino o no vino.
-function respuestaFamilia(L, msgs) {
-  const av = Math.max(msgs.length, L.filter(i => i.avisoFam).length), h = L.flatMap(i => i.cita ? (i.cita.hist || []) : []);
+function respuestaFamilia(L, msgs, resp = []) {
+  const av = Math.max(msgs.length, L.filter(i => i.avisoFam).length), h = L.flatMap(i => i.cita ? (i.cita.hist || []) : []), nr = resp.length;
   const si = h.filter(x => x.resultado === 'asistio').length, no = h.filter(x => x.resultado === 'noasistio').length, pend = L.filter(i => i.cita && !i.cita.resultado).length;
-  const txt = `${av} aviso${av === 1 ? '' : 's'} enviado${av === 1 ? '' : 's'}; citas: ${si} asistió, ${no} no asistió${pend ? `, ${pend} por realizar` : ''}.`;
-  const alerta = no >= 2 ? `La familia ha faltado a ${no} citas.` : av >= 3 && !si ? `Se le han enviado ${av} avisos y la familia no se ha presentado.` : '';
+  const txt = `${av} aviso${av === 1 ? '' : 's'} enviado${av === 1 ? '' : 's'}; ${nr ? `${nr} respuesta${nr === 1 ? '' : 's'} de la familia` : 'ninguna respuesta registrada'}; citas: ${si} asistió, ${no} no asistió${pend ? `, ${pend} por realizar` : ''}.`;
+  const alerta = no >= 2 ? `La familia ha faltado a ${no} citas.` : av >= 3 && !si && !nr ? `Se le han enviado ${av} avisos y la familia no ha respondido ni se ha presentado.` : av >= 3 && !si ? `Se le han enviado ${av} avisos y la familia no se ha presentado.` : '';
   return { av, si, no, pend, txt, alerta };
 }
 const ligarIrAl = cont => cont.querySelectorAll('[data-ir-al]').forEach(b => b.addEventListener('click', () => irAlumno(b.dataset.irAl)));
 function imprimirExpediente(L, nom, g) {
-  const c0 = L.find(i => i.curp) ? contA.mapa?.[L.find(i => i.curp).curp] : null, fam = respuestaFamilia(L, c0?.msgs || []);
+  const c0 = L.find(i => i.curp) ? contA.mapa?.[L.find(i => i.curp).curp] : null, fam = respuestaFamilia(L, c0?.msgs || [], c0?.resp || []);
   const porTipo = {}; L.forEach(i => (i.tipos || ['Otro']).forEach(t => porTipo[t] = (porTipo[t] || 0) + 1));
   const cnt = e => L.filter(i => estInc(i) === e).length;
   const cab = `<p><b>${esc(nom)}</b> · ${esc(g.replace(/^(\d)/, '$1.° '))} · Tutor(a): ${esc(TUTORES[g] || '—')}</p>
@@ -3848,6 +3854,68 @@ function imprimirSeguimiento(L) {
   const sim = { ok: '✓', pe: '…', no: '✗', na: '—' };
   imprimir(`<section class="hoja-imp rg">${cabEscuela()}<h1>Seguimiento de casos</h1><p>Al ${fechaLarga(new Date())} · ${L.length} caso${L.length === 1 ? '' : 's'}. ✓ hecho · … en proceso · ✗ falta · — no aplica.</p>
     <table style="font-size:8.5pt"><thead><tr><th>Alumno</th><th>Caso</th>${PASOS_SEG.map(([, c]) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${L.map(x => `<tr><td class="izq">${esc(titulo(nomInc(x.i)))}<br>${gNomInc(grpInc(x.i))}</td><td class="izq">${esc(esConf(x.i) ? 'Confidencial' : (x.i.tipos || []).join(', '))}<br>${esc(x.i.reporta || '—')}, ${fTab(x.i.fecha)}</td>${PASOS_SEG.map(([k]) => `<td>${sim[x.P[k][0]]}</td>`).join('')}</tr>`).join('')}</tbody></table></section>`);
+}
+/* ---------- Respuestas de la familia: lo que contestan por WhatsApp queda en el expediente ---------- */
+const TIPOS_RESP = [['enterado', 'Confirmó de enterado'], ['asiste', 'Confirmó que asistirá a la cita'], ['noasiste', 'Dijo que no puede asistir'], ['otra', 'Otra respuesta']];
+async function revisarCompartido() {
+  let t = ''; try { t = sessionStorage.getItem('rye_compartido') || ''; sessionStorage.removeItem('rye_compartido'); } catch { /* */ }
+  if (!t || estado.rol !== 'directivo') return;
+  try { if (!incA.lista) await cargarIncidencias(); if (!contA.mapa) await cargarContactos(); } catch (e) { console.warn(e); }
+  formRespuesta(t, null);
+}
+// Propone de qué alumno es: por el teléfono que venga en el texto, por el nombre del contacto o por el nombre del alumno.
+function sugerirAlumnos(t) {
+  const n = normal(t), out = new Map(), M = contA.mapa || {};
+  const tels = (t.replace(/[\s()-]/g, '').match(/\d{10,13}/g) || []).map(x => x.slice(-10));
+  Object.entries(M).forEach(([curp, c]) => { if (tels.some(x => x === soloDig(c.tel).slice(-10) || x === soloDig(c.tel2).slice(-10))) out.set(curp, 'por su teléfono'); });
+  const rem = (t.match(/\]\s*([^:\n]{2,40}):/) || [])[1];
+  Object.entries(M).forEach(([curp, c]) => { if (out.has(curp)) return; const tw = palNom(c.tutor || ''), aw = palNom(c.alumno || '');
+    if (tw.length >= 2 && tw.every(w => n.includes(w))) out.set(curp, 'por el nombre del papá o la mamá');
+    else if (aw.length >= 2 && aw.slice(0, 2).every(w => n.includes(w))) out.set(curp, 'por el nombre del alumno'); });
+  if (rem) buscarAlumnos(rem, 4).forEach(x => { if (!out.has(x.k)) out.set(x.k, `por «${rem.trim()}»`); });
+  return [...out.entries()].slice(0, 5).map(([k, por]) => { const a = estado.alumnos.find(x => x.curp === k), c = M[k]; return { k, por, nom: a ? nombreCompleto(a) : c?.alumno || k, g: a ? `${a.grado}${a.grupo}` : c?.grado ? `${c.grado}${c.grupo}` : '' }; });
+}
+function formRespuesta(texto, kPre) {
+  // WhatsApp, al compartir varios mensajes, pone «[5/12/26, 8:15 p. m.] Nombre: mensaje»: de ahí se toma la fecha.
+  const mf = texto.match(/\[(\d{1,2})\/(\d{1,2})\/(\d{2,4})/), fecha = mf ? `${mf[3].length === 2 ? '20' + mf[3] : mf[3]}-${mf[2].padStart(2, '0')}-${mf[1].padStart(2, '0')}` : hoyISO();
+  let k = kPre; const sug = kPre ? [] : sugerirAlumnos(texto);
+  if (!k && sug.length === 1) k = sug[0].k;
+  abrirModal('📩 Respuesta de la familia', `<div class="campo"><label for="rf-t">Lo que contestó la familia</label><textarea id="rf-t" rows="4" maxlength="2000" placeholder="Pega aquí lo que contestó la mamá o el papá">${esc(texto)}</textarea></div>
+    <div class="campo"><label>¿De qué alumno?</label><div id="rf-al"></div>
+      ${sug.length > 1 ? `<div class="busq-lista">${sug.map(x => `<button type="button" class="busq-fila" data-rf-k="${esc(x.k)}"><b>${esc(titulo(x.nom))}</b><span>${gNomInc(x.g)} · ${esc(x.por)}</span></button>`).join('')}</div>` : ''}
+      <input type="search" id="rf-q" placeholder="Buscar al alumno por nombre o apellido" autocomplete="off" style="width:100%;margin-top:.4rem"><div id="rf-res" class="busq-lista"></div></div>
+    <div class="rp-nums"><div class="campo"><label for="rf-tipo">¿Qué respondió?</label><select id="rf-tipo">${TIPOS_RESP.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></div>
+      <div class="campo"><label for="rf-f">Fecha</label><input type="date" id="rf-f" value="${fecha}" max="${hoyISO()}"></div></div>
+    <div class="campo" id="rf-inc-c" hidden><label for="rf-inc">¿Sobre qué reporte?</label><select id="rf-inc"></select></div>
+    <div class="fila-btn"><button type="button" class="btn oro" id="rf-ok">Guardar en el expediente</button></div>`);
+  const pintarAl = () => {
+    const a = estado.alumnos.find(x => x.curp === k), L = (incA.lista || []).filter(i => claveAl(i) === k).sort((x, y) => (y.fecha || '').localeCompare(x.fecha || ''));
+    const nom = a ? nombreCompleto(a) : L[0] ? nomInc(L[0]) : contA.mapa?.[k]?.alumno || '';
+    $('#rf-al').innerHTML = k ? `<p style="margin:.2rem 0"><b>✓ ${esc(titulo(nom))}</b> ${a ? `<small>· ${a.grado}.° ${esc(a.grupo)}</small>` : ''} <button type="button" class="btn-texto" id="rf-cambiar" style="color:var(--corteza)">cambiar</button></p>` : '<p class="ayuda" style="margin:.2rem 0">Escoge al alumno.</p>';
+    $('#rf-cambiar')?.addEventListener('click', () => { k = null; pintarAl(); $('#rf-q').focus(); });
+    const ab = L.filter(i => estInc(i) !== 'atendido'), sel = ab[0] || L[0];
+    $('#rf-inc-c').hidden = !L.length;
+    $('#rf-inc').innerHTML = `<option value="">Ninguno en particular</option>${L.slice(0, 12).map(i => `<option value="${i.id}" ${sel && sel.id === i.id ? 'selected' : ''}>${fTab(i.fecha)} · ${esc(esConf(i) ? 'confidencial' : (i.tipos || []).join(', ') || 'reporte')}${i.cita && !i.cita.resultado ? ` · cita ${fTab(i.cita.fecha)}` : ''}${estInc(i) === 'atendido' ? ' (cerrado)' : ''}</option>`).join('')}`;
+  };
+  pintarAl();
+  document.querySelectorAll('[data-rf-k]').forEach(b => b.addEventListener('click', () => { k = b.dataset.rfK; pintarAl(); }));
+  $('#rf-q').addEventListener('input', e => { $('#rf-res').innerHTML = buscarAlumnos(e.target.value, 6).map(filaBusq).join(''); $('#rf-res').querySelectorAll('[data-ir-al]').forEach(b => b.addEventListener('click', () => { k = b.dataset.irAl; $('#rf-res').innerHTML = ''; e.target.value = ''; pintarAl(); })); });
+  $('#rf-ok').addEventListener('click', async ev => {
+    const t = $('#rf-t').value.trim(), tipo = $('#rf-tipo').value, f = $('#rf-f').value || hoyISO(), idInc = $('#rf-inc').value;
+    if (!k) { aviso('Escoge de qué alumno es la respuesta.', true); return; }
+    if (t.length < 2) { aviso('Escribe o pega lo que contestó la familia.', true); return; }
+    const i = idInc ? (incA.lista || []).find(z => z.id === idInc) : null, curp = estado.alumnos.find(x => x.curp === k)?.curp || i?.curp || (contA.mapa?.[k] ? k : '');
+    if (!curp && !i) { aviso('Este alumno no está ligado a la lista; escoge el reporte al que corresponde.', true); return; }
+    ev.target.disabled = true; const tipoTxt = TIPOS_RESP.find(x => x[0] === tipo)[1];
+    try {
+      if (curp) { const c = contA.mapa?.[curp] || {}, r = { id: Date.now().toString(36), fecha: f, t: new Date().toISOString(), tipo, texto: t.slice(0, 2000), inc: i?.id || '' };
+        const resp = [...(c.resp || []), r]; await setDoc(doc(db, 'contactos', curp), { resp }, { merge: true }); (contA.mapa ||= {})[curp] = { ...c, resp }; }
+      if (i) { const an = { fecha: f, quien: '', que: `${tipoTxt}: «${t.slice(0, 600)}»`, enterado: '', docentes: false, familia: true, autor: 'La familia', rol: 'respondió por WhatsApp' };
+        const upd = { seg: [...segBase(i), an] }; if (i.cita && !i.cita.resultado && tipo === 'asiste') upd.cita = { ...i.cita, confirmada: f };
+        await updateDoc(refInc(i), upd); Object.assign(i, upd); }
+      bitacora('respuesta de la familia guardada', k); cerrarModal(); aviso(`Guardado en el expediente: ${tipoTxt.toLowerCase()}.`); irAlumno(k);
+    } catch (e) { console.error(e); ev.target.disabled = false; aviso('No se pudo guardar. Revisa tu conexión.', true); }
+  });
 }
 /* ---------- Documentos: todo lo que se imprime o se manda a la Dirección y a los tutores ---------- */
 // Registro de envíos mensuales al director (config/envios), para recordarlo en «Hoy».
