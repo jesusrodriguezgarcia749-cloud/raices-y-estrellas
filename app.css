@@ -795,3 +795,6 @@ body.eia-presentando{overflow:hidden}
 .sg-deuda{margin:.3rem 0 0;padding-left:1.1rem;font-size:.92rem}
 .sg-al,.sg-al b{color:var(--tinta);text-align:left}
 .sg-tab .btn-texto,.sg-caso .btn-texto{color:var(--tinta)}
+.cv-buscar-fila{display:flex;gap:.4rem;align-items:center}
+.cv-buscar-fila input{flex:1;min-width:0}
+.cv-buscar-fila .btn{white-space:nowrap}

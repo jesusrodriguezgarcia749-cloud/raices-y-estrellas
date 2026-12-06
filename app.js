@@ -1632,8 +1632,14 @@ function panelDirectivo() {
     : [['tablero', 'Tablero'], ['revision', `Revisión${nRev ? ` <span class="badge">${nRev}</span>` : ''}`], ['calendario', 'Calendario'], ['responsables', 'Responsables'], ['analisis', 'Análisis'], ['alumnos', 'Alumnos'], ['maestros', 'Maestros'], ['datos', 'Ajustes']];
   const foco = document.activeElement && document.activeElement.id === 'filtro-alumnos';
   vista.innerHTML = `<nav class="areas" aria-label="Áreas"><button type="button" data-area="lectura" aria-pressed="${!cv}">📖 Raíces y Estrellas<small>Comprensión lectora</small></button><button type="button" data-area="cv" aria-pressed="${cv}">🤝 Convivencia y familias<small>Reportes, citas y mensajes a papás</small></button></nav>
-    ${cv ? '<div class="cv-buscar"><input type="search" id="cv-q" placeholder="🔎 Buscar alumno por nombre o apellido…" autocomplete="off" aria-label="Buscar alumno"><div id="cv-q-res" class="busq-lista busq-flota" hidden></div></div>' : ''}
+    ${cv ? '<div class="cv-buscar"><div class="cv-buscar-fila"><input type="search" id="cv-q" placeholder="🔎 Buscar alumno por nombre o apellido…" autocomplete="off" aria-label="Buscar alumno"><button type="button" class="btn linea chico" id="cv-pegar" title="Copia en WhatsApp lo que contestó la familia y tócalo aquí">📩 Pegar respuesta</button></div><div id="cv-q-res" class="busq-lista busq-flota" hidden></div></div>' : ''}
     <nav class="pestanas" role="tablist">${tabs.map(([id, t]) => `<button type="button" role="tab" data-t="${id}" aria-selected="${(cv ? padreCV(estado.pestana) : estado.pestana) === id}">${t}</button>`).join('')}</nav><div id="panel"></div>`;
+  // «Copiar» en WhatsApp y aquí «Pegar respuesta»: lee lo copiado y abre la ventana para guardarlo en el expediente.
+  $('#cv-pegar')?.addEventListener('click', async () => {
+    let t = ''; try { t = (await navigator.clipboard.readText()) || ''; } catch { /* sin permiso: se pega a mano */ }
+    try { if (!incA.lista) await cargarIncidencias(); if (!contA.mapa) await cargarContactos(); } catch (e) { console.warn(e); }
+    formRespuesta(t.trim(), null); if (!t.trim()) aviso('Pega aquí lo que contestó la familia (deja presionado el cuadro y toca «Pegar»).');
+  });
   if (cv) { const q = $('#cv-q'), r = $('#cv-q-res');
     q.addEventListener('input', () => { if (!incA.lista) { cvCargar(estado.pestana); } const L = buscarAlumnos(q.value); r.hidden = !q.value.trim(); r.innerHTML = L.map(filaBusq).join('') || '<p class="ayuda" style="padding:.4rem .6rem">Ningún alumno coincide.</p>'; ligarIrAl(r); });
     q.addEventListener('keydown', e => { if (e.key === 'Escape') { q.value = ''; r.hidden = true; } if (e.key === 'Enter') r.querySelector('[data-ir-al]')?.click(); });
