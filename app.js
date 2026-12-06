@@ -3309,8 +3309,10 @@ function tabAlumno() {
 function respuestaFamilia(L, msgs, resp = []) {
   const av = Math.max(msgs.length, L.filter(i => i.avisoFam).length), h = L.flatMap(i => i.cita ? (i.cita.hist || []) : []), nr = resp.length;
   const si = h.filter(x => x.resultado === 'asistio').length, no = h.filter(x => x.resultado === 'noasistio').length, pend = L.filter(i => i.cita && !i.cita.resultado).length;
-  const txt = `${av} aviso${av === 1 ? '' : 's'} enviado${av === 1 ? '' : 's'}; ${nr ? `${nr} respuesta${nr === 1 ? '' : 's'} de la familia` : 'ninguna respuesta registrada'}; citas: ${si} asistió, ${no} no asistió${pend ? `, ${pend} por realizar` : ''}.`;
-  const alerta = no >= 2 ? `La familia ha faltado a ${no} citas.` : av >= 3 && !si && !nr ? `Se le han enviado ${av} avisos y la familia no ha respondido ni se ha presentado.` : av >= 3 && !si ? `Se le han enviado ${av} avisos y la familia no se ha presentado.` : '';
+  // Las citas solo cuentan si hubo citatorio: un aviso leve (solo para que la familia esté enterada) no espera que vengan.
+  const nc = L.filter(i => i.cita).length;
+  const txt = `${av} aviso${av === 1 ? '' : 's'} enviado${av === 1 ? '' : 's'}; ${nr ? `${nr} respuesta${nr === 1 ? '' : 's'} de la familia` : 'ninguna respuesta registrada'}; ${nc ? `citas: ${si} asistió, ${no} no asistió${pend ? `, ${pend} por realizar` : ''}` : 'sin citatorios'}.`;
+  const alerta = no >= 2 ? `La familia ha faltado a ${no} citas.` : no === 1 && !si ? 'La familia no se presentó a la cita.' : av >= 3 && !nr && !si ? `Se le han enviado ${av} avisos y la familia no ha respondido${nc ? ' ni se ha presentado' : ''}.` : '';
   return { av, si, no, pend, txt, alerta };
 }
 const ligarIrAl = cont => cont.querySelectorAll('[data-ir-al]').forEach(b => b.addEventListener('click', () => irAlumno(b.dataset.irAl)));
