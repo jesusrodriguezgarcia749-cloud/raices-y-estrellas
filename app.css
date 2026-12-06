@@ -798,3 +798,5 @@ body.eia-presentando{overflow:hidden}
 .cv-buscar-fila{display:flex;gap:.4rem;align-items:center}
 .cv-buscar-fila input{flex:1;min-width:0}
 .cv-buscar-fila .btn{white-space:nowrap}
+.aviso-grupo{display:inline-flex;align-items:center;gap:.25rem;flex-wrap:wrap}
+.aviso-omit{border:0;background:none;color:var(--tinta2);font-size:.82rem;text-decoration:underline;cursor:pointer;padding:.2rem .3rem}
