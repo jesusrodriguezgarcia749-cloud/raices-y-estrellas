@@ -2799,6 +2799,7 @@ function citaAnots(i) {
   const fam = i.avisoFam ? [{ fecha: fLoc(i.avisoFam), quien: 'Escuela', que: `Se informó a la familia ${i.avisoMedio ? i.avisoMedio.toLowerCase() : 'por WhatsApp'}${i.avisoNota ? `: ${i.avisoNota}` : ''}`, enterado: '', docentes: true }] : [];
   if (i.avisoTutor) fam.push({ fecha: fLoc(i.avisoTutor), quien: 'Escuela', que: `Se turnó y se avisó al tutor del grupo (${TUTORES[grpInc(i)] || 'tutor'})`, enterado: '', docentes: true });
   if (i.avisoReporta) fam.push({ fecha: fLoc(i.avisoReporta), quien: 'Escuela', que: `Se le informó a ${i.reporta || 'quien reportó'} cómo va su reporte`, enterado: '', docentes: true });
+  (i.pideSeg || []).forEach(x => fam.push({ fecha: fLoc(x.t), quien: 'Escuela', que: `Se le pidió seguimiento a ${x.a}`, enterado: '', docentes: false }));
   const c = i.cita; if (!c) return fam;
   const out = (c.hist || []).map(h => ({ fecha: h.fecha, quien: c.con || '', que: `Cita con la familia${h.cita ? ` del ${fTab(h.cita)}` : ''}: ${RES_CITA[h.resultado] || ''}${h.acuerdos ? `. Acuerdos: ${h.acuerdos}` : ''}`, enterado: '', docentes: true }));
   out.push(...fam);
@@ -2810,7 +2811,8 @@ const refInc = i => i._ruta ? doc(db, i._ruta) : doc(db, 'incidencias', i.id);
 const enteradoInc = i => anotInc(i).some(a => a.enterado);
 // Lo que pueden ver los maestros: nunca de un confidencial y solo las anotaciones marcadas para ellos.
 const segDocentes = i => esConf(i) ? [] : anotInc(i).filter(a => a.docentes !== false && (a.que || a.enterado));
-const anotTxt = (a, conEnt = true) => `${a.fecha ? fTab(a.fecha) + ': ' : ''}${a.que || 'Atención'}${a.quien ? ` (${a.quien})` : ''}${conEnt && a.enterado ? `. Enterado: ${a.enterado}` : ''}`;
+// Cada anotación dice quién la escribió: «Escribió: Simón Perera Dzul, docente de Historia».
+const anotTxt = (a, conEnt = true) => `${a.fecha ? fTab(a.fecha) + ': ' : ''}${a.que || 'Atención'}${a.quien ? ` (${a.quien})` : ''}${conEnt && a.enterado ? `. Enterado: ${a.enterado}` : ''}${a.autor ? `. Escribió: ${a.autor}${a.rol ? `, ${a.rol}` : ''}` : ''}`;
 const segHtml = (i, lista = anotInc(i)) => `<b>${estTxt(i)}</b>${lista.map(a => `<br>• ${esc(anotTxt(a))}`).join('')}`;
 const segInc = i => segHtml(i);
 const fTab = f => f ? `${+f.slice(8, 10)}/${+f.slice(5, 7)}/${f.slice(2, 4)}` : '—';
@@ -2992,8 +2994,47 @@ async function avisarReporta(i, alVolver) {
   try { await updateDoc(refInc(i), { avisoReporta: t }); i.avisoReporta = t; bitacora('aviso a quien reportó', nomInc(i)); aviso(`Quedó registrado el aviso a ${i.reporta.split(' ')[0]}.`); } catch (e) { errorInc(e); return; }
   alVolver ? alVolver() : panelDirectivo();
 }
+// Días hábiles (lunes a viernes) después de «a» y hasta «b».
+const habilesEntre = (a, b) => { let n = 0, d = a; while (d < b) { d = sumarDias(d, 1); if (![0, 6].includes(fISO(d).getDay())) n++; } return n; };
+// Último movimiento del caso: el reporte, una anotación, la cita, un aviso.
+const ultMovInc = i => [i.fecha || '', ...anotInc(i).map(a => a.fecha || ''), ...(i.pideSeg || []).map(x => fLoc(x.t))].sort().pop();
+const DIAS_SIN_SEG = 5;
+const sinSegInc = i => estInc(i) !== 'atendido' && habilesEntre(ultMovInc(i), hoyISO()) > DIAS_SIN_SEG;
+const urlLinkPersonal = id => new URL('reportar.html?t=' + id, location.href).href;
+// Quién puede dar el seguimiento: el que reportó (si tiene link) y el tutor del grupo.
+function responsablesInc(i) {
+  const L = (incA.links || []).filter(l => l.activo !== false), out = [];
+  const rep = L.find(l => l.id === i.token) || (i.reporta ? L.find(l => mismaPersona(l.maestro, i.reporta) || normal(l.maestro) === normal(i.reporta)) : null);
+  const g = grpInc(i), tl = linkTutor(g);
+  if (rep && i.cargoReporta !== 'Subdirección') out.push({ nom: titulo(rep.maestro), lk: rep, tutor: !!(tl && tl.id === rep.id), donde: tl && tl.id === rep.id ? '«Mi grupo»' : '«Mis reportes»' });
+  if (tl && !out.some(x => x.lk.id === tl.id)) out.push({ nom: titulo(TUTORES[g] || tl.maestro), lk: tl, tutor: true, donde: '«Mi grupo»' });
+  return out;
+}
+function textoPideSeg(i, r) {
+  return `Estimado(a) maestro(a) ${r.nom}: ¿cómo va el caso de *${titulo(nomInc(i))}*, de ${gNomInc(grpInc(i))}, del reporte del ${fechaLarga(fISO(i.fecha))}${esConf(i) ? '' : ` (${(i.tipos || []).join(', ') || 'reporte'})`}?
+
+Por favor anote lo que hizo${r.tutor ? ' como tutor(a)' : ''}: en su link, entre a ${r.donde} y toque «Registrar lo que hice» en ese reporte. Queda en el expediente del alumno con su nombre.
+${urlLinkPersonal(r.lk.id)}
+
+Gracias.
+${estado.config?.subdirector || 'Subdirección'}`;
+}
+function pedirSeguimiento(i, alVolver = null) {
+  const R = responsablesInc(i);
+  if (!R.length) { aviso('Ni quien reportó ni el tutor de este grupo tienen link. Créalo en Personal, «Links del personal».', true); return; }
+  abrirModal('Pedir seguimiento', `<p>Le llega por WhatsApp un mensaje personal con su link, para que anote qué hizo con <b>${esc(titulo(nomInc(i)))}</b>.</p>
+    <div class="fila-btn">${R.map((r, k) => `<button type="button" class="btn ${k ? 'linea' : 'oro'}" data-ps="${k}">📲 A ${esc(r.nom)}${r.tutor ? ' (tutor)' : ' (reportó)'}</button>`).join('')}</div>
+    ${(i.pideSeg || []).length ? `<p class="ayuda">Ya se le pidió: ${(i.pideSeg || []).map(x => `${esc(x.a)} el ${fTab(fLoc(x.t))}`).join('; ')}.</p>` : ''}`);
+  document.querySelectorAll('[data-ps]').forEach(b => b.addEventListener('click', async () => {
+    const r = R[+b.dataset.ps]; await cargarTelPersonal(); abrirWA(r.nom, textoPideSeg(i, r));
+    const ps = [...(i.pideSeg || []), { t: new Date().toISOString(), a: r.nom }];
+    try { await updateDoc(refInc(i), { pideSeg: ps }); i.pideSeg = ps; } catch (e) { console.warn(e); }
+    b.disabled = true; b.textContent = `✓ ${b.textContent.replace('📲 ', '')}`; bitacora('se pidió seguimiento', `${r.nom}: ${nomInc(i)}`);
+    if (R.every((x, k) => document.querySelector(`[data-ps="${k}"]`).disabled)) { cerrarModal(); alVolver && alVolver(); }
+  }));
+}
 function botonesInc(i, exp = true) {
-  return `${avisosInc(i)}<div class="fila-btn" style="margin-top:.4rem">${i.cita ? '' : `<button type="button" class="btn linea chico" data-inc-nc="${i.id}">Citar a la familia</button>`}<button type="button" class="btn ${estInc(i) === 'atendido' ? 'linea' : 'oro'} chico" data-inc-at="${i.id}">Seguimiento</button><button type="button" class="btn linea chico" data-inc-ed="${i.id}">Editar</button>${exp ? `<button type="button" class="btn linea chico" data-inc-exp="${esc(claveAl(i))}">Expediente del alumno</button>` : ''}</div>`;
+  return `${avisosInc(i)}<div class="fila-btn" style="margin-top:.4rem">${i.cita ? '' : `<button type="button" class="btn linea chico" data-inc-nc="${i.id}">Citar a la familia</button>`}<button type="button" class="btn ${estInc(i) === 'atendido' ? 'linea' : 'oro'} chico" data-inc-at="${i.id}">Seguimiento</button><button type="button" class="btn linea chico" data-inc-ed="${i.id}">Editar</button>${estInc(i) !== 'atendido' ? `<button type="button" class="btn linea chico" data-inc-pide="${i.id}">📲 Pedir seguimiento</button>` : ''}${exp ? `<button type="button" class="btn linea chico" data-inc-exp="${esc(claveAl(i))}">Expediente del alumno</button>` : ''}</div>`;
 }
 function filaInc(i, exp = true) {
   const S = anotInc(i), e = estInc(i);
@@ -3003,6 +3044,7 @@ function filaInc(i, exp = true) {
     <div style="margin:.3rem 0">${chipsTipos(i.tipos)}</div>
     <p style="margin:.2rem 0">${esc(i.hechos || '')}</p>
     <small class="ayuda">Reporta: ${esc(i.reporta || '—')}${i.cargoReporta && i.cargoReporta !== 'Docente' ? ` (${esc(i.cargoReporta)})` : ''}${i.capturo ? ' · lo capturó la Subdirección' : ''}${i.asignatura ? ` · ${esc(i.asignatura)}` : ''}${i.hora ? ` · ${hora12(i.hora)}` : ''}${i.origen === 'maestro' && !i.capturo ? ` · ${i.atiende === 'maestro' ? 'Lo atiende el maestro' : i.atiende === 'tutor' ? `Turnado al tutor: ${esc(TUTORES[grpInc(i)] || '—')}` : 'Lo atienden juntos con la Subdirección'}` : ''}</small>
+    ${sinSegInc(i) ? `<p style="margin:.3rem 0 0;color:#9A5B00;font-size:.92rem">⏰ Sin movimiento desde el ${fTab(ultMovInc(i))}: nadie ha anotado nada en más de ${DIAS_SIN_SEG} días hábiles.</p>` : ''}
     ${cajaCita(i)}
     ${S.length ? `<ul style="margin:.35rem 0 0;padding-left:1.1rem;font-size:.92rem">${S.map(a => `<li>${esc(anotTxt(a))}${a.docentes === false ? ' <small class="ayuda">(solo Subdirección)</small>' : ''}</li>`).join('')}</ul>` : ''}
     ${botonesInc(i, exp)}</div>`;
@@ -3039,6 +3081,7 @@ function ligarBotonesInc(cont, alVolver = null) {
   const L = incA.lista || [];
   cont.querySelectorAll('[data-inc-at]').forEach(b => b.addEventListener('click', () => formAtencion(L.find(i => i.id === b.dataset.incAt), alVolver)));
   cont.querySelectorAll('[data-inc-ed]').forEach(b => b.addEventListener('click', () => formIncidencia(L.find(i => i.id === b.dataset.incEd), alVolver)));
+  cont.querySelectorAll('[data-inc-pide]').forEach(b => b.addEventListener('click', () => pedirSeguimiento(L.find(i => i.id === b.dataset.incPide), alVolver)));
   cont.querySelectorAll('[data-inc-exp]').forEach(b => b.addEventListener('click', () => expedienteInc(b.dataset.incExp)));
   cont.querySelectorAll('[data-inc-cit]').forEach(b => b.addEventListener('click', () => enviarCitatorio(L.find(i => i.id === b.dataset.incCit), alVolver)));
   cont.querySelectorAll('[data-inc-res]').forEach(b => b.addEventListener('click', () => formCita(L.find(i => i.id === b.dataset.incRes), alVolver, true)));
@@ -3109,7 +3152,7 @@ function formAtencion(i, alVolver = null) {
     document.querySelectorAll('[data-sx]').forEach(b => b.addEventListener('click', () => { if (confirm('¿Quitar esta anotación?')) { S.splice(+b.dataset.sx, 1); pintar(); } }));
     $('#fa-ok').addEventListener('click', async e => {
       const que = $('#fa-acc').value.trim(), ent = $('#fa-ent').value.trim(), est = $('#fa-est').value;
-      const nueva = que || ent ? { fecha: $('#fa-fecha').value || hoyISO(), quien: $('#fa-quien').value.trim(), que, enterado: ent, docentes: !esConf(i) && $('#fa-doc').checked } : null;
+      const nueva = que || ent ? { fecha: $('#fa-fecha').value || hoyISO(), quien: $('#fa-quien').value.trim(), que, enterado: ent, docentes: !esConf(i) && $('#fa-doc').checked, autor: estado.config?.subdirector || 'Subdirección', rol: estado.config?.subdirector ? 'Subdirección' : '' } : null;
       const seg = nueva ? [...S, nueva] : S;
       if (est !== 'pendiente' && !seg.length) { $('#fa-err').textContent = 'Escribe qué se hizo antes de marcarlo como atendido o en seguimiento.'; return; }
       const ult = seg[seg.length - 1] || {};
@@ -3203,10 +3246,12 @@ function tabAlumno() {
   const msgs = (c?.msgs || []).slice().sort((x, y) => (y.t || '').localeCompare(x.t || ''));
   let lec = null; try { if (a) { const st = statsAlumno(a, semanasDe({ tipo: 'rango', desde: INICIO_CICLO, hasta: hoy })); if (st.cal.length) lec = st; } } catch { /* sin datos de lectura */ }
   const porTipo = {}; L.forEach(i => (esConf(i) ? ['Confidencial'] : i.tipos || ['Otro']).forEach(t => porTipo[t] = (porTipo[t] || 0) + 1));
+  const fam = respuestaFamilia(L, msgs);
   // Historial: todo lo que pasó con el alumno, lo más reciente primero.
   const hist = [
     ...L.map(i => ({ f: i.fecha, ic: '📋', t: `Incidencia: ${esConf(i) ? 'asunto confidencial' : (i.tipos || []).join(', ') || 'reporte'}`, d: `Reporta ${i.reporta || '—'}${i.asignatura ? `, ${i.asignatura}` : ''} · ${estTxt(i)}`, inc: i.id })),
     ...L.filter(i => i.cita).map(i => ({ f: i.cita.fecha, ic: '📅', t: `Cita con la familia, ${hora12(i.cita.hora)}`, d: i.cita.resultado ? `La familia ${RES_CITA[i.cita.resultado] || i.cita.resultado}` : i.cita.enviado ? 'Citatorio enviado' : 'Citatorio por enviar', inc: i.id })),
+    ...L.flatMap(i => segBase(i).filter(x => x.autor && x.que).map(x => ({ f: x.fecha, ic: '✍️', t: `${x.autor}${x.rol ? `, ${x.rol}` : ''}`, d: x.que, inc: i.id }))),
     ...msgs.map(m => ({ f: fLoc(m.t), ic: '💬', t: `${TIPO_MSG[m.tipo] || 'Mensaje'} a la familia${m.canal && m.canal !== 'wa' ? ` (por ${CANAL[m.canal]})` : ''}`, d: m.resumen || '' })),
     ...R.map(r => ({ f: r.creadoISO, ic: '📝', t: `Reporte general de sus maestros${r.estado === 'abierto' ? ' (abierto)' : ''}`, d: `${Object.keys(r.enviados || {}).length} de ${r.materias.length} asignaturas llenas`, rep: r.id })),
   ].filter(x => x.f).sort((x, y) => (y.f || '').localeCompare(x.f || ''));
@@ -3216,6 +3261,7 @@ function tabAlumno() {
     <p style="margin:.2rem 0">${g ? gNomInc(g) : ''}${g ? ` · Tutor(a): <b>${esc(TUTORES[g] || '—')}</b> · Prefecto(a): ${esc(PREFECTO(+g[0]))}` : ''}${a && a.estado === 'baja' ? ' · <b style="color:var(--rojo)">dado de baja</b>' : ''}</p>
     <div class="al-fam">📇 ${c && c.tel ? `<b>${esc(c.tutor || 'Familia')}</b>${c.parentesco ? ` (${esc(c.parentesco)})` : ''} · ${fmtTel(c.tel)}${c.tel2 ? ` · ${fmtTel(c.tel2)}` : ''}${c.sinWA ? ' · sin WhatsApp (SMS)' : ''}${c.malo ? ' · <b style="color:var(--rojo)">número equivocado</b>' : ''}` : '<span style="color:var(--rojo)">Sin teléfono de la familia</span>'}${curp ? ' <button type="button" class="btn-texto" id="al-cont" style="color:var(--corteza)">✏️ editar</button>' : ''}</div>
     <div class="resumen" style="margin-top:.6rem"><div><b>${L.length}</b>incidencias</div><div${pend.length ? ' class="mal"' : ''}><b>${pend.length}</b>sin cerrar</div><div><b>${aten.length}</b>atendidas</div><div><b>${msgs.length}</b>mensajes a la familia</div>${lec ? `<div><b>${r1(lec.prom)}</b>comprensión lectora</div>` : ''}</div>
+    ${L.length ? `<p style="margin:.5rem 0 0;padding:.45rem .7rem;border-radius:10px;background:${fam.alerta ? '#FBEAEA' : '#EEF5EE'}">👪 <b>Respuesta de la familia:</b> ${esc(fam.txt)}${fam.alerta ? `<br><b style="color:var(--rojo)">⚠️ ${esc(fam.alerta)}</b>` : ''}</p>` : ''}
     ${Object.keys(porTipo).length ? `<p class="ayuda" style="margin:.4rem 0 0">${Object.entries(porTipo).sort((x, y) => y[1] - x[1]).map(([t, n]) => `${esc(t)}: ${n}`).join(' · ')}</p>` : ''}
     <div class="fila-btn" style="margin-top:.6rem">${curp ? '<button type="button" class="btn oro chico" id="al-inc">Registrar incidencia</button><button type="button" class="btn linea chico" id="al-msg">💬 Mensaje a la familia</button>' : ''}${L.length ? '<button type="button" class="btn linea chico" id="al-fam">📲 Avisar reportes a la familia</button>' : ''}${curp ? '<button type="button" class="btn linea chico" id="al-rep">📝 Pedir reporte general</button>' : ''}${L.length ? '<button type="button" class="btn linea chico" id="al-imp">🖨️ Imprimir expediente</button>' : ''}</div></div>
   <div class="tarjeta"><h3 style="margin:0 0 .4rem">🔴 Lo pendiente</h3>
@@ -3223,7 +3269,7 @@ function tabAlumno() {
       ${pend.map(i => filaInc(i, false)).join('')}` : '<p class="vacio">✅ Nada pendiente con este alumno.</p>'}</div>
   ${aten.length ? `<details class="tarjeta"><summary><h3 style="display:inline">🟢 Atendidas (${aten.length})</h3></summary><div>${aten.map(i => filaInc(i, false)).join('')}</div></details>` : ''}
   <div class="tarjeta"><h3 style="margin:0 0 .4rem">🕓 Historial</h3>
-    ${hist.length ? `<ol class="al-hist">${hist.map(h => `<li><span class="al-f">${fTab(fLoc(h.f) || h.f)}</span><span class="al-ic">${h.ic}</span><span><b>${esc(h.t)}</b>${h.d ? `<br><small>${esc(h.d)}</small>` : ''}${h.inc ? ` <button type="button" class="btn-texto" data-hoy-ver="${h.inc}" style="color:var(--corteza)">ver</button>` : ''}${h.rep ? ` <button type="button" class="btn-texto" data-al-rep="${h.rep}" style="color:var(--corteza)">abrir</button>` : ''}</span></li>`).join('')}</ol>` : '<p class="vacio">Sin movimientos registrados.</p>'}
+    ${hist.length ? `<ol class="al-hist">${hist.map(h => `<li><span class="al-f">${fTab(String(h.f).includes('T') ? fLoc(h.f) : h.f)}</span><span class="al-ic">${h.ic}</span><span><b>${esc(h.t)}</b>${h.d ? `<br><small>${esc(h.d)}</small>` : ''}${h.inc ? ` <button type="button" class="btn-texto" data-hoy-ver="${h.inc}" style="color:var(--corteza)">ver</button>` : ''}${h.rep ? ` <button type="button" class="btn-texto" data-al-rep="${h.rep}" style="color:var(--corteza)">abrir</button>` : ''}</span></li>`).join('')}</ol>` : '<p class="vacio">Sin movimientos registrados.</p>'}
     ${lec ? `<p class="ayuda" style="margin-top:.6rem">📖 Comprensión lectora en el ciclo: promedio <b>${r1(lec.prom)}</b> en ${lec.cal.length} lectura${lec.cal.length === 1 ? '' : 's'} calificada${lec.cal.length === 1 ? '' : 's'}${lec.faltas ? `, ${lec.faltas} falta${lec.faltas === 1 ? '' : 's'}` : ''}${lec.noEntrego ? `, ${lec.noEntrego} sin entregar` : ''}.</p>` : ''}</div>`;
   const aqui = () => { if (estado.pestana === 'cv-alumno') tabAlumno(); };
   $('#al-volver')?.addEventListener('click', () => { estado.pestana = volver; cvA.volverA = null; panelDirectivo(); });
@@ -3238,13 +3284,23 @@ function tabAlumno() {
   p.querySelectorAll('[data-hoy-ver]').forEach(b => b.addEventListener('click', () => { const id = b.dataset.hoyVer; const ver = () => { const i = (incA.lista || []).find(z => z.id === id); if (!i) return; abrirModal('Incidencia', filaInc(i, false)); ligarBotonesInc($('#modal-cuerpo'), () => { ver(); aqui(); }); }; ver(); }));
   ligarBotonesInc(p, () => { cerrarModal(); aqui(); });
 }
+// Evidencia de cómo responde la familia: avisos enviados, citas a las que vino o no vino.
+function respuestaFamilia(L, msgs) {
+  const av = Math.max(msgs.length, L.filter(i => i.avisoFam).length), h = L.flatMap(i => i.cita ? (i.cita.hist || []) : []);
+  const si = h.filter(x => x.resultado === 'asistio').length, no = h.filter(x => x.resultado === 'noasistio').length, pend = L.filter(i => i.cita && !i.cita.resultado).length;
+  const txt = `${av} aviso${av === 1 ? '' : 's'} enviado${av === 1 ? '' : 's'}; citas: ${si} asistió, ${no} no asistió${pend ? `, ${pend} por realizar` : ''}.`;
+  const alerta = no >= 2 ? `La familia ha faltado a ${no} citas.` : av >= 3 && !si ? `Se le han enviado ${av} avisos y la familia no se ha presentado.` : '';
+  return { av, si, no, pend, txt, alerta };
+}
 const ligarIrAl = cont => cont.querySelectorAll('[data-ir-al]').forEach(b => b.addEventListener('click', () => irAlumno(b.dataset.irAl)));
 function imprimirExpediente(L, nom, g) {
+  const c0 = L.find(i => i.curp) ? contA.mapa?.[L.find(i => i.curp).curp] : null, fam = respuestaFamilia(L, c0?.msgs || []);
   const porTipo = {}; L.forEach(i => (i.tipos || ['Otro']).forEach(t => porTipo[t] = (porTipo[t] || 0) + 1));
   const cnt = e => L.filter(i => estInc(i) === e).length;
   const cab = `<p><b>${esc(nom)}</b> · ${esc(g.replace(/^(\d)/, '$1.° '))} · Tutor(a): ${esc(TUTORES[g] || '—')}</p>
     <p>${L.length} reporte${L.length === 1 ? '' : 's'} · ${cnt('pendiente')} pendiente${cnt('pendiente') === 1 ? '' : 's'} · ${cnt('seguimiento')} en seguimiento · ${cnt('atendido')} atendido${cnt('atendido') === 1 ? '' : 's'}</p>
-    <p style="font-size:.92em">${Object.entries(porTipo).sort((a, b) => b[1] - a[1]).map(([t, n]) => `${esc(t)}: ${n}`).join(' · ')}</p>`;
+    <p style="font-size:.92em">${Object.entries(porTipo).sort((a, b) => b[1] - a[1]).map(([t, n]) => `${esc(t)}: ${n}`).join(' · ')}</p>
+    <p><b>Respuesta de la familia:</b> ${esc(fam.txt)}${fam.alerta ? ` <b>${esc(fam.alerta)}</b>` : ''}</p>`;
   const tabla = `<table><thead><tr><th>Fecha</th><th>Reporta</th><th>Lo que pasó</th><th>Seguimiento</th></tr></thead>
     <tbody>${L.map(i => `<tr><td>${fTab(i.fecha)}</td><td class="izq">${esc(i.reporta || '—')}${i.asignatura ? `<br><i>${esc(i.asignatura)}</i>` : ''}</td><td class="izq">${esc(i.hechos || '')}${esConf(i) ? ' <i>(confidencial)</i>' : ''}</td><td class="izq">${segInc(i)}</td></tr>`).join('')}</tbody></table>`;
   imprimir(`<section class="hoja-imp rg">${cabEscuela()}<h1>Expediente de incidencias</h1>${cab}${tabla}<div class="rg-firmas" style="grid-template-columns:repeat(3,1fr)"><div>Padre, madre o tutor</div><div>Tutor(a) de grupo</div><div>Subdirector</div></div><p style="font-size:8pt;margin-top:8pt">Impreso el ${fechaLarga(new Date())}.</p></section>`);
@@ -3677,6 +3733,9 @@ function avisosHoyExtra(hoy) {
   if (!repA.lista) cargarReportes().then(() => { if (estado.pestana === 'cv-hoy') tabHoy(); }).catch(() => { repA.lista = []; });
   const out = [], mes = mesPorEnviar();
   if (mes && cvA.envios && !(cvA.envios.mes || {})[mes]) out.push(`<p style="margin:.3rem 0">📬 Falta mandar al director los reportes de <b>${mesLargo(mes)}</b>. <button type="button" class="btn oro chico" id="hx-mes" data-mes="${mes}">Preparar los de ${MESES[+mes.slice(5) - 1]}</button></p>`);
+  const SS = (incA.lista || []).filter(sinSegInc).sort((a, b) => ultMovInc(a).localeCompare(ultMovInc(b)));
+  if (SS.length) out.push(`<p style="margin:.4rem 0 .2rem">⏰ <b>${SS.length} caso${SS.length === 1 ? '' : 's'} sin seguimiento</b> en más de ${DIAS_SIN_SEG} días hábiles. Pídeselo a quien reportó o al tutor:</p>
+    ${SS.slice(0, 8).map(i => `<div class="rep-fila" style="display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;align-items:center"><span><b>${esc(titulo(nomInc(i)))}</b> <small>· ${gNomInc(grpInc(i))} · ${esConf(i) ? 'confidencial' : esc((i.tipos || []).join(', '))} · desde el ${fTab(ultMovInc(i))}${(i.pideSeg || []).length ? ` · ya se pidió ${i.pideSeg.length} ${i.pideSeg.length === 1 ? 'vez' : 'veces'}` : ''}</small></span><button type="button" class="btn linea chico" data-inc-pide="${i.id}">📲 Pedir seguimiento</button></div>`).join('')}${SS.length > 8 ? `<p class="ayuda">Y ${SS.length - 8} más: están marcados con ⏰ en Incidencias.</p>` : ''}`);
   const R = (repA.lista || []).filter(r => r.estado === 'abierto' && r.limite && r.limite <= sumarDias(hoy, 1));
   R.forEach(r => { const no = r.materias.filter(m => !(r.enviados || {})[m.id] && !/sin docente/i.test(m.docente || '')); if (!no.length) return;
     out.push(`<p style="margin:.3rem 0">📝 Reporte general de <b>${esc(titulo(r.alumno.nombre))}</b> (${r.alumno.grado}.° ${esc(r.alumno.grupo)}): ${r.limite < hoy ? `<b style="color:var(--rojo)">venció el ${fTab(r.limite)}</b>` : r.limite === hoy ? '<b>vence hoy</b>' : 'vence mañana'} · faltan ${no.length} maestro${no.length === 1 ? '' : 's'}. <button type="button" class="btn linea chico" data-hx-rep="${r.id}">Ver y recordarles</button></p>`); });
@@ -4174,14 +4233,17 @@ async function syncTutores(forzar = false) {
     const porG = {}; LISTA_GRUPOS.forEach(g => { const lk = linkTutor(g.id); if (lk) porG[g.id] = lk; });
     for (const lk of incA.links || []) { const g = Object.keys(porG).find(k => porG[k].id === lk.id) || '';
       if ((lk.tutorDe || '') !== g) { const upd = { tutorDe: g }; if (!g) upd.tutorFijo = false; await updateDoc(doc(db, 'buzon', lk.id), upd); lk.tutorDe = g; if (!g) lk.tutorFijo = false; } }
-    for (const [g, lk] of Object.entries(porG)) {
-      // 1) Lo que registró el tutor pasa al seguimiento del reporte.
-      const ss = await getDocs(collection(db, 'buzon', lk.id, 'seg'));
+    // 1) Lo que registraron tutores y maestros en su link («Registrar lo que hice») pasa al seguimiento del reporte, con su nombre.
+    for (const lk of (incA.links || []).filter(l => l.activo !== false)) {
+      let ss; try { ss = await getDocs(collection(db, 'buzon', lk.id, 'seg')); } catch (e) { console.warn(e); continue; }
       for (const d of ss.docs) { const x = d.data(), i = incA.lista.find(z => z.id === x.inc);
-        if (i) { const an = { fecha: x.fecha || hoyISO(), quien: `${titulo(lk.maestro)} (tutor)`, que: [...(x.acciones || []), x.nota].filter(Boolean).join('. '), enterado: '', docentes: true, tutor: true };
-          const upd = { seg: [...segBase(i), an] }; if (estInc(i) === 'pendiente') upd.estado = 'seguimiento';
+        if (i) { const tut = x.rol === 'tutor' || (!x.rol && !!lk.tutorDe), gT = x.grupo || lk.tutorDe || grpInc(i);
+          const an = { fecha: x.fecha || hoyISO(), quien: '', que: [...(x.acciones || []), x.nota].filter(Boolean).join('. ') + (x.resuelto ? '. Lo da por resuelto' : ''), enterado: '', docentes: true, tutor: tut, docente: !tut, token: lk.id,
+            autor: titulo(lk.maestro), rol: tut ? `tutor(a) de ${gNomInc(gT)}` : `${lk.cargo && lk.cargo !== 'Docente' ? lk.cargo.toLowerCase() : 'docente'}${x.asig || i.asignatura ? ` de ${x.asig || i.asignatura}` : ''}` };
+          const upd = { seg: [...segBase(i), an] }; if (x.resuelto) upd.estado = 'atendido'; else if (estInc(i) === 'pendiente') upd.estado = 'seguimiento';
           await updateDoc(refInc(i), upd); Object.assign(i, upd); cambios++; }
-        await deleteDoc(d.ref); }
+        await deleteDoc(d.ref); } }
+    for (const [g, lk] of Object.entries(porG)) {
       // 2) Copia de los reportes del grupo en su link (solo lo que cambió).
       if (!tutA.espejo[g]) { const ex = await getDocs(collection(db, 'buzon', lk.id, 'grupo')); tutA.espejo[g] = new Map(ex.docs.map(d => [d.id, d.data().h])); }
       const M = tutA.espejo[g], vivos = new Set();
@@ -4192,8 +4254,11 @@ async function syncTutores(forzar = false) {
     tutA.error = null;
   } catch (e) { console.warn('tutores', e); tutA.error = e; }
   finally { tutA.corriendo = false; }
-  if (cambios && esCV(estado.pestana)) panelDirectivo();
+  // No se repinta si estás escribiendo o tienes una ventana abierta (para no perder lo que llevas).
+  if (cambios && esCV(estado.pestana) && $('#modal').hidden && !document.activeElement?.matches('input,textarea,select') && !($('#tp-msg')?.textContent || '').includes('sin guardar')) panelDirectivo();
 }
+// Revisa cada minuto y medio lo que escriben tutores y maestros en su link, mientras la plataforma esté abierta.
+setInterval(() => { if (document.visibilityState === 'visible' && incA.lista && esCV(estado.pestana)) syncTutores(); }, 90000);
 function avisoReglasTutor() {
   return `<div class="tarjeta" style="border-left:5px solid var(--rojo)"><h2>Falta un paso en Firebase</h2>
     <p>Para que los tutores vean los reportes de su grupo en su link y registren su seguimiento, hay que cambiar un bloque de las reglas (solo una vez):</p>
@@ -4269,7 +4334,7 @@ function resolverTutor(k) {
   document.querySelectorAll('[data-rt-ok]').forEach(b => b.addEventListener('click', async () => {
     const i = bus(b.dataset.rtOk), f = q('#rt-f-' + i.id), acc = [...f.querySelectorAll('[data-rt-a]:checked')].map(x => x.dataset.rtA), nota = f.querySelector('[data-rt-n]').value.trim();
     if (!acc.length && nota.length < 4) { aviso('Marca qué hizo el tutor o escribe una nota.', true); return; }
-    const an = { fecha: f.querySelector('[data-rt-f]').value || hoyISO(), quien: `${nomT} (tutor)`, que: [...acc, nota].filter(Boolean).join('. '), enterado: '', docentes: true, tutor: true };
+    const an = { fecha: f.querySelector('[data-rt-f]').value || hoyISO(), quien: '', que: [...acc, nota].filter(Boolean).join('. '), enterado: '', docentes: true, tutor: true, autor: nomT, rol: `tutor(a) de ${gNomInc(k)} (lo anotó la Subdirección)` };
     const upd = { seg: [...segBase(i), an] }; if (f.querySelector('[data-rt-at]').checked) upd.estado = 'atendido'; else if (estInc(i) === 'pendiente') upd.estado = 'seguimiento';
     b.disabled = true; try { await updateDoc(refInc(i), upd); Object.assign(i, upd); tutA.ult = 0; syncTutores(true); aviso('Registrado a nombre del tutor.'); resolverTutor(k); volverGrupo(); } catch (e) { errorInc(e); } }));
 }
