@@ -3262,7 +3262,7 @@ function tabAlumno() {
     ...L.map(i => ({ f: i.fecha, ic: '📋', t: `Incidencia: ${esConf(i) ? 'asunto confidencial' : (i.tipos || []).join(', ') || 'reporte'}`, d: `Reporta ${i.reporta || '—'}${i.asignatura ? `, ${i.asignatura}` : ''} · ${estTxt(i)}`, inc: i.id })),
     ...L.filter(i => i.cita).map(i => ({ f: i.cita.fecha, ic: '📅', t: `Cita con la familia, ${hora12(i.cita.hora)}`, d: i.cita.resultado ? `La familia ${RES_CITA[i.cita.resultado] || i.cita.resultado}` : i.cita.enviado ? 'Citatorio enviado' : 'Citatorio por enviar', inc: i.id })),
     ...L.flatMap(i => segBase(i).filter(x => x.autor && x.que && !(x.familia && resp.length)).map(x => ({ f: x.fecha, ic: '✍️', t: `${x.autor}${x.rol ? `, ${x.rol}` : ''}`, d: x.que, inc: i.id }))),
-    ...resp.map(r => ({ f: r.fecha, ic: '📩', t: `Respuesta de la familia: ${(TIPOS_RESP.find(x => x[0] === r.tipo) || [, 'otra respuesta'])[1].toLowerCase()}`, d: `«${r.texto}»`, inc: r.inc || null })),
+    ...resp.map(r => ({ f: r.fecha, ic: '📩', t: `Respuesta de la familia: ${(TIPOS_RESP.find(x => x[0] === r.tipo) || [, 'otra respuesta'])[1].toLowerCase()}`, d: `«${r.texto}»${Array.isArray(r.inc) && r.inc.length > 1 ? ` (sobre ${r.inc.length} reportes)` : ''}`, inc: (Array.isArray(r.inc) ? r.inc[0] : r.inc) || null })),
     ...msgs.map(m => ({ f: fLoc(m.t), ic: '💬', t: `${TIPO_MSG[m.tipo] || 'Mensaje'} a la familia${m.canal && m.canal !== 'wa' ? ` (por ${CANAL[m.canal]})` : ''}`, d: m.resumen || '' })),
     ...R.map(r => ({ f: r.creadoISO, ic: '📝', t: `Reporte general de sus maestros${r.estado === 'abierto' ? ' (abierto)' : ''}`, d: `${Object.keys(r.enviados || {}).length} de ${r.materias.length} asignaturas llenas`, rep: r.id })),
   ].filter(x => x.f).sort((x, y) => (y.f || '').localeCompare(x.f || ''));
@@ -3892,34 +3892,36 @@ function formRespuesta(texto, kPre) {
       <input type="search" id="rf-q" placeholder="Buscar al alumno por nombre o apellido" autocomplete="off" style="width:100%;margin-top:.4rem"><div id="rf-res" class="busq-lista"></div></div>
     <div class="rp-nums"><div class="campo"><label for="rf-tipo">¿Qué respondió?</label><select id="rf-tipo">${TIPOS_RESP.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></div>
       <div class="campo"><label for="rf-f">Fecha</label><input type="date" id="rf-f" value="${fecha}" max="${hoyISO()}"></div></div>
-    <div class="campo" id="rf-inc-c" hidden><label for="rf-inc">¿Sobre qué reporte?</label><select id="rf-inc"></select></div>
+    <fieldset class="campo" id="rf-inc-c" hidden style="border:0;padding:0"><legend style="font-weight:700">¿Sobre qué reportes? <small class="ayuda">(puedes marcar varios)</small></legend><div id="rf-inc"></div></fieldset>
     <div class="fila-btn"><button type="button" class="btn oro" id="rf-ok">Guardar en el expediente</button></div>`);
   const pintarAl = () => {
     const a = estado.alumnos.find(x => x.curp === k), L = (incA.lista || []).filter(i => claveAl(i) === k).sort((x, y) => (y.fecha || '').localeCompare(x.fecha || ''));
     const nom = a ? nombreCompleto(a) : L[0] ? nomInc(L[0]) : contA.mapa?.[k]?.alumno || '';
     $('#rf-al').innerHTML = k ? `<p style="margin:.2rem 0"><b>✓ ${esc(titulo(nom))}</b> ${a ? `<small>· ${a.grado}.° ${esc(a.grupo)}</small>` : ''} <button type="button" class="btn-texto" id="rf-cambiar" style="color:var(--corteza)">cambiar</button></p>` : '<p class="ayuda" style="margin:.2rem 0">Escoge al alumno.</p>';
     $('#rf-cambiar')?.addEventListener('click', () => { k = null; pintarAl(); $('#rf-q').focus(); });
-    const ab = L.filter(i => estInc(i) !== 'atendido'), sel = ab[0] || L[0];
+    // Vienen marcados todos los reportes abiertos: la respuesta de la familia suele ser sobre todo lo pendiente.
+    const ab = L.filter(i => estInc(i) !== 'atendido');
     $('#rf-inc-c').hidden = !L.length;
-    $('#rf-inc').innerHTML = `<option value="">Ninguno en particular</option>${L.slice(0, 12).map(i => `<option value="${i.id}" ${sel && sel.id === i.id ? 'selected' : ''}>${fTab(i.fecha)} · ${esc(esConf(i) ? 'confidencial' : (i.tipos || []).join(', ') || 'reporte')}${i.cita && !i.cita.resultado ? ` · cita ${fTab(i.cita.fecha)}` : ''}${estInc(i) === 'atendido' ? ' (cerrado)' : ''}</option>`).join('')}`;
+    $('#rf-inc').innerHTML = `${ab.length > 1 ? `<div class="fila-btn" style="margin:.1rem 0 .3rem"><button type="button" class="btn-texto" data-rf-todos="1" style="color:var(--corteza)">Marcar todos los abiertos</button> · <button type="button" class="btn-texto" data-rf-todos="0" style="color:var(--corteza)">Ninguno</button></div>` : ''}${L.slice(0, 15).map(i => `<label class="check"><input type="checkbox" data-rf-inc="${i.id}" ${estInc(i) !== 'atendido' ? 'checked' : ''}> ${fTab(i.fecha)} · ${esc(esConf(i) ? 'confidencial' : (i.tipos || []).join(', ') || 'reporte')}${i.cita && !i.cita.resultado ? ` · cita ${fTab(i.cita.fecha)}` : ''}${estInc(i) === 'atendido' ? ' (cerrado)' : ''}</label>`).join('')}`;
+    $('#rf-inc').querySelectorAll('[data-rf-todos]').forEach(b => b.addEventListener('click', () => $('#rf-inc').querySelectorAll('[data-rf-inc]').forEach(ch => { const i = L.find(z => z.id === ch.dataset.rfInc); ch.checked = b.dataset.rfTodos === '1' && estInc(i) !== 'atendido'; })));
   };
   pintarAl();
   document.querySelectorAll('[data-rf-k]').forEach(b => b.addEventListener('click', () => { k = b.dataset.rfK; pintarAl(); }));
   $('#rf-q').addEventListener('input', e => { $('#rf-res').innerHTML = buscarAlumnos(e.target.value, 6).map(filaBusq).join(''); $('#rf-res').querySelectorAll('[data-ir-al]').forEach(b => b.addEventListener('click', () => { k = b.dataset.irAl; $('#rf-res').innerHTML = ''; e.target.value = ''; pintarAl(); })); });
   $('#rf-ok').addEventListener('click', async ev => {
-    const t = $('#rf-t').value.trim(), tipo = $('#rf-tipo').value, f = $('#rf-f').value || hoyISO(), idInc = $('#rf-inc').value;
+    const t = $('#rf-t').value.trim(), tipo = $('#rf-tipo').value, f = $('#rf-f').value || hoyISO(), ids = [...document.querySelectorAll('[data-rf-inc]:checked')].map(x => x.dataset.rfInc);
     if (!k) { aviso('Escoge de qué alumno es la respuesta.', true); return; }
     if (t.length < 2) { aviso('Escribe o pega lo que contestó la familia.', true); return; }
-    const i = idInc ? (incA.lista || []).find(z => z.id === idInc) : null, curp = estado.alumnos.find(x => x.curp === k)?.curp || i?.curp || (contA.mapa?.[k] ? k : '');
-    if (!curp && !i) { aviso('Este alumno no está ligado a la lista; escoge el reporte al que corresponde.', true); return; }
+    const I = ids.map(id => (incA.lista || []).find(z => z.id === id)).filter(Boolean), curp = estado.alumnos.find(x => x.curp === k)?.curp || I.find(i => i.curp)?.curp || (contA.mapa?.[k] ? k : '');
+    if (!curp && !I.length) { aviso('Este alumno no está ligado a la lista; marca el reporte al que corresponde.', true); return; }
     ev.target.disabled = true; const tipoTxt = TIPOS_RESP.find(x => x[0] === tipo)[1];
     try {
-      if (curp) { const c = contA.mapa?.[curp] || {}, r = { id: Date.now().toString(36), fecha: f, t: new Date().toISOString(), tipo, texto: t.slice(0, 2000), inc: i?.id || '' };
+      if (curp) { const c = contA.mapa?.[curp] || {}, r = { id: Date.now().toString(36), fecha: f, t: new Date().toISOString(), tipo, texto: t.slice(0, 2000), inc: I.map(i => i.id) };
         const resp = [...(c.resp || []), r]; await setDoc(doc(db, 'contactos', curp), { resp }, { merge: true }); (contA.mapa ||= {})[curp] = { ...c, resp }; }
-      if (i) { const an = { fecha: f, quien: '', que: `${tipoTxt}: «${t.slice(0, 600)}»`, enterado: '', docentes: false, familia: true, autor: 'La familia', rol: 'respondió por WhatsApp' };
+      for (const i of I) { const an = { fecha: f, quien: '', que: `${tipoTxt}: «${t.slice(0, 600)}»`, enterado: '', docentes: false, familia: true, autor: 'La familia', rol: 'respondió por WhatsApp' };
         const upd = { seg: [...segBase(i), an] }; if (i.cita && !i.cita.resultado && tipo === 'asiste') upd.cita = { ...i.cita, confirmada: f };
         await updateDoc(refInc(i), upd); Object.assign(i, upd); }
-      bitacora('respuesta de la familia guardada', k); cerrarModal(); aviso(`Guardado en el expediente: ${tipoTxt.toLowerCase()}.`); irAlumno(k);
+      bitacora('respuesta de la familia guardada', k); cerrarModal(); aviso(`Guardado en el expediente${I.length ? ` y en ${I.length} reporte${I.length === 1 ? '' : 's'}` : ''}: ${tipoTxt.toLowerCase()}.`); irAlumno(k);
     } catch (e) { console.error(e); ev.target.disabled = false; aviso('No se pudo guardar. Revisa tu conexión.', true); }
   });
 }
