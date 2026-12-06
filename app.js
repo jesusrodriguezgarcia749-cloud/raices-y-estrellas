@@ -1647,7 +1647,7 @@ function panelDirectivo() {
   vista.querySelectorAll('[data-area]').forEach(b => b.addEventListener('click', () => { const a = b.dataset.area === 'cv'; if (a === cv) return; if (estado.pestana === 'reportes') soltarReporte(); estado.pestana = a ? 'cv-hoy' : 'tablero'; panelDirectivo(); }));
   vista.querySelectorAll('.pestanas button').forEach(b => b.addEventListener('click', () => { if (estado.pestana === 'reportes' && b.dataset.t !== 'reportes') soltarReporte(); if (b.dataset.t === 'cv-alumno') cvA.alumno = null; estado.pestana = b.dataset.t; panelDirectivo(); }));
   ({ tablero: () => tablero($('#panel')), revision: tabRevision, analisis: tabAnalisis, calendario: tabCalendario, responsables: () => vistaResponsables($('#panel')), alumnos: tabAlumnos, reportes: tabReportes, incidencias: tabIncidencias, maestros: tabMaestros, datos: tabDatos,
-    'cv-hoy': tabHoy, 'cv-alumno': tabAlumno, 'cv-seg': tabSeguimiento, 'cv-docs': tabDocs, 'cv-grupo': tabGrupo, 'cv-avisar': tabAvisar, 'cv-citas': tabCitas, 'cv-agenda': tabDirectorio, 'cv-personal': tabPersonal, 'cv-msj': tabMensajes, 'cv-links': tabLinks, 'cv-eia': tabResultadosEIA })[estado.pestana]();
+    'cv-hoy': tabHoy, 'cv-alumno': tabAlumno, 'cv-seg': tabSeguimiento, 'cv-ind': tabIndicadores, 'cv-docs': tabDocs, 'cv-grupo': tabGrupo, 'cv-avisar': tabAvisar, 'cv-citas': tabCitas, 'cv-agenda': tabDirectorio, 'cv-personal': tabPersonal, 'cv-msj': tabMensajes, 'cv-links': tabLinks, 'cv-eia': tabResultadosEIA })[estado.pestana]();
   if (cv) vigilarSubnav(); else subObs?.disconnect();
   if (foco) { const f = $('#filtro-alumnos'); f.focus(); f.setSelectionRange(f.value.length, f.value.length); }
 }
@@ -3665,7 +3665,7 @@ const CV_SUB = {
   'cv-alumno': [['cv-alumno', 'Expediente'], ['incidencias', 'Incidencias'], ['reportes', 'Reporte general']],
   'cv-avisar': [['cv-avisar', 'Por avisar'], ['cv-citas', 'Citas'], ['cv-agenda', 'Agenda de papás'], ['cv-msj', 'Mensajes enviados']],
   'cv-personal': [['cv-personal', 'Fichas'], ['cv-grupo', 'Tutores por grupo'], ['cv-links', 'Links del personal']],
-  'cv-docs': [['cv-docs', 'Documentos'], ['cv-eia', 'Resultados EIA']] };
+  'cv-docs': [['cv-docs', 'Documentos'], ['cv-ind', 'Indicadores'], ['cv-eia', 'Resultados EIA']] };
 const padreCV = t => (Object.entries(CV_SUB).find(([, l]) => l.some(([k]) => k === t)) || [t])[0];
 const esCV = t => CV_TABS.some(([k]) => k === padreCV(t));
 // La barra de sub-pestañas se vuelve a poner sola cada vez que una pestaña se repinta.
@@ -3935,6 +3935,67 @@ function formRespuesta(texto, kPre) {
       bitacora('respuesta de la familia guardada', k); cerrarModal(); aviso(`Guardado en el expediente${I.length ? ` y en ${I.length} reporte${I.length === 1 ? '' : 's'}` : ''}: ${tipoTxt.toLowerCase()}.`); irAlumno(k);
     } catch (e) { console.error(e); ev.target.disabled = false; aviso('No se pudo guardar. Revisa tu conexión.', true); }
   });
+}
+/* ---------- Indicadores: gráficas para el CTE y la supervisión ---------- */
+const barraH = (L, max, col = '#B8862B') => `<div class="ind-barras">${L.map(([t, n, sub]) => `<div class="ind-bar"><span title="${esc(t)}">${esc(t)}</span><div><i style="width:${max ? Math.max(2, Math.round(n / max * 100)) : 0}%;background:${col}"></i></div><b>${n}${sub ? ` <small>${esc(sub)}</small>` : ''}</b></div>`).join('')}</div>`;
+const barrasV = (L, col = '#16213f') => { const max = Math.max(1, ...L.map(x => x[1])); return `<div class="ind-col">${L.map(([t, n]) => `<div class="ind-c"><b>${n || ''}</b><i style="height:${Math.round(n / max * 100)}%;background:${col}"></i><span>${esc(t)}</span></div>`).join('')}</div>`; };
+const promInd = A => A.length ? A.reduce((a, b) => a + b, 0) / A.length : null;
+function datosIndicadores(d, h) {
+  const T = (incA.lista || []).filter(i => i.fecha && i.fecha >= d && i.fecha <= h), hoy = hoyISO();
+  const porAl = {}; T.forEach(i => (porAl[claveAl(i)] ||= []).push(i));
+  const cuenta = f => { const o = {}; T.forEach(i => [].concat(f(i)).forEach(k => { if (k) o[k] = (o[k] || 0) + 1; })); return Object.entries(o).sort((a, b) => b[1] - a[1]); };
+  const avisadas = T.filter(i => avisadoInc(i)), dAviso = avisadas.map(i => habilesEntre(i.fecha, fLoc(i.avisoFam || i.cita?.enviado) || i.fecha));
+  const cerr = T.filter(i => estInc(i) === 'atendido'), dCierre = cerr.map(i => habilesEntre(i.fecha, ultMovInc(i) || i.fecha));
+  const H = T.flatMap(i => i.cita?.hist || []), asis = H.filter(x => x.resultado === 'asistio').length, noAs = H.filter(x => x.resultado === 'noasistio').length;
+  // Casos que mejoran: alumnos cuya familia fue avisada y que no volvieron a tener reporte en los 30 días siguientes (solo si ya pasaron 30 días).
+  const ev = Object.values(porAl).map(I => { const a = I.filter(i => avisadoInc(i)).map(i => fLoc(i.avisoFam || i.cita?.enviado) || i.fecha).sort()[0]; if (!a || sumarDias(a, 30) > hoy) return null;
+    return !(incA.lista || []).some(i => claveAl(i) === claveAl(I[0]) && i.fecha > a && i.fecha <= sumarDias(a, 30)); }).filter(x => x !== null);
+  const semanas = {}; T.forEach(i => { const l = semanaDe(i.fecha); semanas[l] = (semanas[l] || 0) + 1; });
+  const sems = []; for (let l = semanaDe(d < INICIO_CICLO ? INICIO_CICLO : d); l <= h && l <= hoy; l = sumarDias(l, 7)) sems.push([`${fISO(l).getDate()}/${fISO(l).getMonth() + 1}`, semanas[l] || 0]);
+  const meses = {}; T.forEach(i => { const m = i.fecha.slice(0, 7); meses[m] = (meses[m] || 0) + 1; });
+  const horas = {}; T.filter(i => i.hora).forEach(i => { const x = +i.hora.slice(0, 2); horas[x] = (horas[x] || 0) + 1; });
+  return { T, porAl, avisadas, dAviso, cerr, dCierre, asis, noAs, ev, sems, meses, horas, cuenta,
+    reinc: Object.values(porAl).filter(I => I.length >= 3).sort((a, b) => b.length - a.length) };
+}
+function tabIndicadores() {
+  if (!cvCargar('cv-ind')) return;
+  const p = $('#panel'), hoy = hoyISO(), st = cvA.ind ||= { tipo: 'ciclo', mes: hoy.slice(0, 7), d: INICIO_CICLO, h: hoy };
+  const meses = MESES_CICLO.filter(x => x <= hoy.slice(0, 7));
+  const P = periodoDe(st.tipo, hoy, st.mes, st.d, st.h), d = P.d || INICIO_CICLO, h = P.h === '9999' ? hoy : P.h > hoy ? hoy : P.h;
+  const X = datosIndicadores(d, h), n = X.T.length, nAl = Object.keys(X.porAl).length, r1d = v => v == null ? '—' : (Math.round(v * 10) / 10).toString();
+  const pct = (a, b) => b ? `${Math.round(a / b * 100)}%` : '—';
+  const porGrupo = X.cuenta(i => grpInc(i)).filter(([g]) => g).sort((a, b) => a[0].localeCompare(b[0])).map(([g, k]) => [gNomInc(g), k, `${pct(X.T.filter(i => grpInc(i) === g && estInc(i) === 'atendido').length, k)} cerrados`]);
+  const porTipo = X.cuenta(i => esConf(i) ? 'Confidencial' : (i.tipos || ['Otro'])).map(([t, k]) => [t, k]);
+  const porQuien = X.cuenta(i => i.reporta || 'Sin nombre').slice(0, 12).map(([t, k]) => [titulo(t), k]);
+  const porMes = Object.entries(X.meses).sort().map(([m, k]) => [MESES[+m.slice(5) - 1].slice(0, 3), k]);
+  const porHora = Object.entries(X.horas).sort((a, b) => a[0] - b[0]).map(([hh, k]) => [hora12(`${String(hh).padStart(2, '0')}:00`).replace(':00', ''), k]);
+  const kpi = (v, t, sub = '', mal = false) => `<div class="ind-k"><b${mal ? ' style="color:var(--rojo)"' : ''}>${v}</b><span>${t}</span>${sub ? `<small>${sub}</small>` : ''}</div>`;
+  const mej = X.ev.filter(Boolean).length;
+  p.innerHTML = `<div class="tarjeta"><h2>📈 Indicadores de convivencia</h2>
+    <div class="rp-nums"><div class="campo"><label for="ind-per">Periodo</label><select id="ind-per">${[['ciclo', 'Todo el ciclo'], ['mes', 'Un mes'], ['tri1', 'Primer trimestre'], ['tri2', 'Segundo trimestre'], ['tri3', 'Tercer trimestre'], ['semana', 'Esta semana'], ['rango', 'De una fecha a otra']].map(([k, t]) => `<option value="${k}" ${st.tipo === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+      <div class="campo" ${st.tipo === 'mes' ? '' : 'hidden'}><label for="ind-mes">Mes</label><select id="ind-mes">${meses.map(m => `<option value="${m}" ${st.mes === m ? 'selected' : ''}>${mesLargo(m)}</option>`).join('')}</select></div></div>
+    <div class="rp-nums" ${st.tipo === 'rango' ? '' : 'hidden'}><div class="campo"><label for="ind-d">Desde</label><input type="date" id="ind-d" value="${st.d}" max="${hoy}"></div><div class="campo"><label for="ind-h">Hasta</label><input type="date" id="ind-h" value="${st.h}" max="${hoy}"></div></div>
+    <p class="ayuda" style="margin:.2rem 0 0">Reportes ${esc(rangoNom(d, h))}. <button type="button" class="btn linea chico" id="ind-imp">🖨️ Imprimir para el CTE</button></p></div>
+  <div id="ind-hoja">
+  <div class="tarjeta"><h3 style="margin:0 0 .5rem">En números</h3><div class="ind-ks">
+    ${kpi(n, 'reportes')}${kpi(nAl, 'alumnos con reporte')}${kpi(X.reinc.length, 'alumnos con tres o más', '', X.reinc.length > 0)}
+    ${kpi(pct(X.avisadas.length, n), 'familias avisadas')}${kpi(r1d(promInd(X.dAviso)), 'días hábiles para avisar', 'promedio')}${kpi(pct(X.cerr.length, n), 'casos cerrados')}
+    ${kpi(r1d(promInd(X.dCierre)), 'días hábiles para cerrar', 'promedio')}${kpi(X.asis + X.noAs ? pct(X.asis, X.asis + X.noAs) : '—', 'asistencia a citas', `${X.asis} vinieron, ${X.noAs} no`)}${kpi(X.ev.length ? pct(mej, X.ev.length) : '—', 'casos que mejoran', X.ev.length ? `${mej} de ${X.ev.length} sin nuevo reporte en 30 días tras avisar` : 'aún no hay casos de más de 30 días')}
+  </div></div>
+  ${n ? `<div class="tarjeta"><h3 style="margin:0 0 .5rem">Reportes por semana</h3>${barrasV(X.sems)}</div>
+  ${porMes.length > 1 ? `<div class="tarjeta"><h3 style="margin:0 0 .5rem">Comparativo por mes</h3>${barrasV(porMes, '#B8862B')}</div>` : ''}
+  <div class="tarjeta"><h3 style="margin:0 0 .5rem">Por grupo</h3>${barraH(porGrupo, Math.max(...porGrupo.map(x => x[1]), 1), '#16213f')}</div>
+  <div class="tarjeta"><h3 style="margin:0 0 .5rem">Por tipo de conducta</h3>${barraH(porTipo, porTipo[0]?.[1], '#A84B2F')}</div>
+  <div class="tarjeta"><h3 style="margin:0 0 .5rem">Quién reporta</h3>${barraH(porQuien, porQuien[0]?.[1], '#2E6B4F')}</div>
+  ${porHora.length ? `<div class="tarjeta"><h3 style="margin:0 0 .5rem">A qué hora pasan</h3>${barrasV(porHora, '#6B4FA0')}</div>` : ''}
+  ${X.reinc.length ? `<div class="tarjeta"><h3 style="margin:0 0 .5rem">Alumnos con tres reportes o más</h3>${barraH(X.reinc.slice(0, 15).map(I => [`${titulo(nomInc(I[0]))} (${gNomInc(grpInc(I[0]))})`, I.length]), X.reinc[0].length, '#A32D2D')}</div>` : ''}` : '<div class="tarjeta"><p class="vacio">No hay reportes en este periodo.</p></div>'}
+  </div>`;
+  const aqui = () => tabIndicadores();
+  $('#ind-per').addEventListener('change', e => { st.tipo = e.target.value; aqui(); });
+  $('#ind-mes')?.addEventListener('change', e => { st.mes = e.target.value; aqui(); });
+  $('#ind-d')?.addEventListener('change', e => { st.d = e.target.value; aqui(); });
+  $('#ind-h')?.addEventListener('change', e => { st.h = e.target.value; aqui(); });
+  $('#ind-imp').addEventListener('click', () => imprimir(`<section class="hoja-imp rg ind-imp">${cabEscuela()}<h1>Indicadores de convivencia escolar</h1><p>Reportes ${esc(rangoNom(d, h))} · impreso el ${fechaLarga(new Date())}.</p>${$('#ind-hoja').innerHTML}</section>`));
 }
 /* ---------- Documentos: todo lo que se imprime o se manda a la Dirección y a los tutores ---------- */
 // Registro de envíos mensuales al director (config/envios), para recordarlo en «Hoy».
