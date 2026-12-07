@@ -89,10 +89,15 @@ function formulario() {
         : `<button type="button" class="rp-op" data-at="tutor" style="text-align:left"><b>Lo turno al tutor del grupo</b><br><small>Faltas leves o moderadas. La Subdirección le avisa al tutor para que le dé seguimiento con la familia.</small></button>`}
       <button type="button" class="rp-op" data-at="subdireccion" aria-pressed="${p.at === 'subdireccion'}" style="text-align:left"><b>Lo atendemos juntos con la Subdirección</b><br><small>${doc_ ? 'Para casos graves, como agresiones, acoso, autolesiones o reincidencia. Usted sigue como responsable; la Subdirección le acompaña en la cita y da el seguimiento legal cuando haga falta.' : 'Para casos graves, como agresiones, acoso, autolesiones o reincidencia. La Subdirección lo atiende con el tutor y la familia, y da el seguimiento legal cuando haga falta.'}</small></button></div></fieldset>
     <div id="f-cita">
+      <fieldset class="rp-preg"><legend>¿Hace falta citar al padre de familia?</legend><div class="rp-ops" style="grid-template-columns:1fr 1fr">
+        <button type="button" class="rp-op" data-ci="no" aria-pressed="${(p.ci || 'no') === 'no'}" style="text-align:left"><b>No, solo que la familia esté enterada</b><br><small>La escuela le informa a la familia lo que pasó, sin citatorio.</small></button>
+        <button type="button" class="rp-op" data-ci="si" aria-pressed="${p.ci === 'si'}" style="text-align:left"><b>Sí, citar a la familia</b><br><small>La escuela envía el citatorio por WhatsApp con el día y la hora.</small></button></div></fieldset>
+      <div id="f-cita-datos">
       <div class="rp-nums"><div class="campo"><label for="f-cf">Día de la cita</label><input id="f-cf" type="date" value="${p.cf || ''}"></div>
         <div class="campo"><label for="f-ch">Hora</label><input id="f-ch" type="time" value="${p.ch || ''}"></div></div>
       <div class="campo"><label for="f-cm">Motivo de la cita</label><input id="f-cm" value="${esc(p.cm || '')}" maxlength="300"><p class="rp-ej">💡 Ejemplo: Platicar sobre su conducta en clase y acordar cómo apoyarlo desde casa.</p></div>
       <p class="ayuda" id="f-cita-ayuda">El citatorio lo envía la escuela por WhatsApp a la familia, para que quede como evidencia. Después de la cita, entra a «Mis reportes» y anota si asistió.</p>
+      </div>
     </div>
 
     <p id="f-err" class="error" role="alert"></p>
@@ -115,9 +120,12 @@ function formulario() {
   ponAt(p.at && f.querySelector(`[data-at="${p.at}"]`) ? p.at : atDef);
   f.querySelectorAll('[data-gr]').forEach(b => b.addEventListener('click', () => { f.querySelectorAll('[data-gr]').forEach(x => x.setAttribute('aria-pressed', x === b)); ponAt(b.dataset.gr === 'grave' ? 'subdireccion' : atDef); borr(); }));
   f.querySelectorAll('[data-at]').forEach(b => b.addEventListener('click', () => { ponAt(b.dataset.at); borr(); }));
+  const ponCi = ci => { f.querySelectorAll('[data-ci]').forEach(x => x.setAttribute('aria-pressed', x.dataset.ci === ci)); $('#f-cita-datos').hidden = ci !== 'si'; };
+  ponCi(p.ci === 'si' ? 'si' : 'no');
+  f.querySelectorAll('[data-ci]').forEach(b => b.addEventListener('click', () => { ponCi(b.dataset.ci); borr(); }));
   const leer = () => ({ al: alSel?.c || '', g: $('#f-g').value, fecha: $('#f-fecha').value, hora: $('#f-hora').value, mat: $('#f-mat').value.trim(),
     tipos: [...f.querySelectorAll('[data-t]:checked')].map(x => x.dataset.t), grav: f.querySelector('[data-gr][aria-pressed="true"]')?.dataset.gr || 'leve',
-    hechos: $('#f-hechos').value.trim(), at: f.querySelector('[data-at][aria-pressed="true"]')?.dataset.at || atDef, cf: $('#f-cf').value, ch: $('#f-ch').value, cm: $('#f-cm').value.trim() });
+    hechos: $('#f-hechos').value.trim(), at: f.querySelector('[data-at][aria-pressed="true"]')?.dataset.at || atDef, ci: f.querySelector('[data-ci][aria-pressed="true"]')?.dataset.ci || 'no', cf: $('#f-cf').value, ch: $('#f-ch').value, cm: $('#f-cm').value.trim() });
   const borr = () => guardarBorr(leer());
   f.addEventListener('input', () => { borr(); $('#f-err').textContent = ''; });
   f.addEventListener('submit', async e => {
@@ -125,17 +133,17 @@ function formulario() {
     if (!alSel) { err.textContent = 'Elige al alumno.'; return; }
     if (!d.fecha) { err.textContent = 'Falta la fecha.'; return; }
     if (d.hechos.length < 10) { err.textContent = 'Describe lo que pasó.'; return; }
-    if (d.at === 'maestro' && (!d.cf || !d.ch)) { err.textContent = 'Pon el día y la hora de la cita con el padre de familia.'; return; }
-    if (d.at === 'tutor') { d.cf = ''; d.ch = ''; }
+    if (d.at === 'tutor' || d.ci !== 'si') { d.cf = ''; d.ch = ''; }
+    if (d.at === 'maestro' && d.ci === 'si' && (!d.cf || !d.ch)) { err.textContent = 'Pon el día y la hora de la cita con el padre de familia.'; return; }
     if (d.at !== 'maestro' && !!d.cf !== !!d.ch) { err.textContent = 'Para proponer la cita pon el día y la hora, o deja los dos en blanco.'; return; }
-    const conCita = d.at === 'maestro' || (d.cf && d.ch);
+    const conCita = !!(d.cf && d.ch);
     const b = $('#f-ok'); b.disabled = true; b.textContent = 'Enviando…';
     const inc = { token, origen: 'maestro', maestro: B.maestro, reporta: B.maestro, cargoReporta: B.cargo || 'Docente', curp: alSel.c, alumno: alSel.n, grado: +alSel.g[0], grupo: alSel.g.slice(1),
       fecha: d.fecha, hora: d.hora, asignatura: d.mat, tipos: d.tipos, gravedad: d.grav, hechos: d.hechos.slice(0, 2000), atiende: d.at, estado: d.at === 'maestro' ? 'seguimiento' : 'pendiente', seg: [],
       cita: conCita ? { fecha: d.cf, hora: d.ch, motivo: d.cm, con: d.at === 'maestro' ? B.maestro : `${B.maestro} y Subdirección`, enviado: '', resultado: '', acuerdos: '', hist: [], ...(d.at === 'maestro' ? {} : { porConfirmar: true }) } : null,
       creadoISO: new Date().toISOString(), revisar: false };
     try { await addDoc(collection(db, 'buzon', token, 'inc'), inc); try { localStorage.removeItem(BORR); } catch { /* */ }
-      alSel = null; vista.innerHTML = `${cab()}<div class="tarjeta rp-msj"><h2>✓ Reporte enviado</h2><p>Ya le llegó a la Subdirección${d.grav === 'grave' ? ' como <b>urgente</b>' : ''}. ${d.at === 'maestro' ? 'La escuela enviará el citatorio a la familia. Después de la cita, anota en «Mis reportes» si asistió.' : d.at === 'tutor' ? 'La Subdirección le avisará al tutor del grupo. Puede ver el avance en «Mis reportes».' : 'La Subdirección se pondrá de acuerdo con usted para atenderlo juntos. Puede ver el avance en «Mis reportes».'}</p>
+      alSel = null; vista.innerHTML = `${cab()}<div class="tarjeta rp-msj"><h2>✓ Reporte enviado</h2><p>Ya le llegó a la Subdirección${d.grav === 'grave' ? ' como <b>urgente</b>' : ''}. ${d.at === 'maestro' ? (conCita ? 'La escuela enviará el citatorio a la familia. Después de la cita, anota en «Mis reportes» si asistió.' : 'La escuela le informará a la familia lo que pasó, sin citatorio. Anota en «Mis reportes» lo que hagas con el alumno.') : d.at === 'tutor' ? 'La Subdirección le avisará al tutor del grupo. Puede ver el avance en «Mis reportes».' : 'La Subdirección se pondrá de acuerdo con usted para atenderlo juntos. Puede ver el avance en «Mis reportes».'}</p>
         <div class="fila-btn"><button type="button" class="btn oro" data-v="nuevo">Hacer otro reporte</button><button type="button" class="btn linea" data-v="mios">Ver mis reportes</button></div></div>`; ligarCab(); scrollTo(0, 0);
     } catch (x) { console.error(x); b.disabled = false; b.textContent = 'Enviar reporte'; err.textContent = 'No se pudo enviar. Revisa tu conexión e inténtalo de nuevo; lo que escribiste no se borra.'; }
   });
