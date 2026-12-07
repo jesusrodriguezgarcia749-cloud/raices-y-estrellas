@@ -1647,7 +1647,7 @@ function panelDirectivo() {
   vista.querySelectorAll('[data-area]').forEach(b => b.addEventListener('click', () => { const a = b.dataset.area === 'cv'; if (a === cv) return; if (estado.pestana === 'reportes') soltarReporte(); estado.pestana = a ? 'cv-hoy' : 'tablero'; panelDirectivo(); }));
   vista.querySelectorAll('.pestanas button').forEach(b => b.addEventListener('click', () => { if (estado.pestana === 'reportes' && b.dataset.t !== 'reportes') soltarReporte(); if (b.dataset.t === 'cv-alumno') cvA.alumno = null; estado.pestana = b.dataset.t; panelDirectivo(); }));
   ({ tablero: () => tablero($('#panel')), revision: tabRevision, analisis: tabAnalisis, calendario: tabCalendario, responsables: () => vistaResponsables($('#panel')), alumnos: tabAlumnos, reportes: tabReportes, incidencias: tabIncidencias, maestros: tabMaestros, datos: tabDatos,
-    'cv-hoy': tabHoy, 'cv-alumno': tabAlumno, 'cv-seg': tabSeguimiento, 'cv-ind': tabIndicadores, 'cv-docs': tabDocs, 'cv-grupo': tabGrupo, 'cv-avisar': tabAvisar, 'cv-citas': tabCitas, 'cv-agenda': tabDirectorio, 'cv-personal': tabPersonal, 'cv-msj': tabMensajes, 'cv-links': tabLinks, 'cv-eia': tabResultadosEIA })[estado.pestana]();
+    'cv-hoy': tabHoy, 'cv-alumno': tabAlumno, 'cv-seg': tabSeguimiento, 'cv-ind': tabIndicadores, 'cv-docs': tabDocs, 'cv-grupo': tabGrupo, 'cv-avisar': tabAvisar, 'cv-avisos': tabAvisos, 'cv-citas': tabCitas, 'cv-agenda': tabDirectorio, 'cv-personal': tabPersonal, 'cv-msj': tabMensajes, 'cv-links': tabLinks, 'cv-eia': tabResultadosEIA })[estado.pestana]();
   if (cv) vigilarSubnav(); else subObs?.disconnect();
   if (foco) { const f = $('#filtro-alumnos'); f.focus(); f.setSelectionRange(f.value.length, f.value.length); }
 }
@@ -2851,7 +2851,10 @@ async function cargarIncidencias() {
   catch (e) { console.warn('Reportes del link de los maestros: falta la regla', e); incA.buzonOk = false; }
   try { const b = await getDocs(collection(db, 'buzon')); incA.links = b.docs.map(d => ({ id: d.id, ...d.data() })).filter(l => l.activo); } catch { incA.links = []; }
   setTimeout(() => syncTutores(), 50);
-  incA.lista = [...s.docs.map(d => ({ id: d.id, ...d.data() })), ...deMaestros].sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '') || nomInc(a).localeCompare(nomInc(b), 'es'));
+  const todo = [...s.docs.map(d => ({ id: d.id, ...d.data() })), ...deMaestros].sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '') || nomInc(a).localeCompare(nomInc(b), 'es'));
+  // Los avisos a la familia (el alumno no cometió falta) van aparte: no cuentan como reportes.
+  incA.avisos = todo.filter(i => i.clase === 'aviso');
+  incA.lista = todo.filter(i => i.clase !== 'aviso');
 }
 function chipsTipos(t) { return (t || []).map(x => `<span class="etiqueta" style="background:#EEE7F7;color:#4B2A7A">${esc(x)}</span>`).join(' '); }
 const colEst = { pendiente: 'pend', seguimiento: 'pend', atendido: 'ok' };
@@ -3046,7 +3049,7 @@ function pedirSeguimiento(i, alVolver = null) {
   }));
 }
 function botonesInc(i, exp = true) {
-  return `${avisosInc(i)}<div class="fila-btn" style="margin-top:.4rem">${i.cita ? '' : `<button type="button" class="btn linea chico" data-inc-nc="${i.id}">Citar a la familia</button>`}<button type="button" class="btn ${estInc(i) === 'atendido' ? 'linea' : 'oro'} chico" data-inc-at="${i.id}">Seguimiento</button><button type="button" class="btn linea chico" data-inc-ed="${i.id}">Editar</button>${estInc(i) !== 'atendido' ? `<button type="button" class="btn linea chico" data-inc-pide="${i.id}">📲 Pedir seguimiento</button>` : ''}${exp ? `<button type="button" class="btn linea chico" data-inc-exp="${esc(claveAl(i))}">Expediente del alumno</button>` : ''}</div>`;
+  return `${avisosInc(i)}<div class="fila-btn" style="margin-top:.4rem">${i.cita ? '' : `<button type="button" class="btn linea chico" data-inc-nc="${i.id}">Citar a la familia</button>`}<button type="button" class="btn ${estInc(i) === 'atendido' ? 'linea' : 'oro'} chico" data-inc-at="${i.id}">Seguimiento</button><button type="button" class="btn linea chico" data-inc-ed="${i.id}">Editar</button>${estInc(i) !== 'atendido' ? `<button type="button" class="btn linea chico" data-inc-pide="${i.id}">📲 Pedir seguimiento</button>` : ''}<button type="button" class="btn linea chico" data-inc-afec="${i.id}" title="Si hubo un alumno afectado, avisa a su familia (no cuenta como reporte)">👥 Avisar a la familia del afectado</button>${exp ? `<button type="button" class="btn linea chico" data-inc-exp="${esc(claveAl(i))}">Expediente del alumno</button>` : ''}</div>`;
 }
 function filaInc(i, exp = true) {
   const S = anotInc(i), e = estInc(i);
@@ -3100,6 +3103,7 @@ function ligarBotonesInc(cont, alVolver = null) {
     catch (e) { console.error(e); aviso('No se pudo guardar. Revisa tu conexión.', true); }
   }));
   cont.querySelectorAll('[data-inc-pide]').forEach(b => b.addEventListener('click', () => pedirSeguimiento(L.find(i => i.id === b.dataset.incPide), alVolver)));
+  cont.querySelectorAll('[data-inc-afec]').forEach(b => b.addEventListener('click', () => formAviso(null, alVolver, '', L.find(i => i.id === b.dataset.incAfec))));
   cont.querySelectorAll('[data-inc-exp]').forEach(b => b.addEventListener('click', () => expedienteInc(b.dataset.incExp)));
   cont.querySelectorAll('[data-inc-cit]').forEach(b => b.addEventListener('click', () => enviarCitatorio(L.find(i => i.id === b.dataset.incCit), alVolver)));
   cont.querySelectorAll('[data-inc-res]').forEach(b => b.addEventListener('click', () => formCita(L.find(i => i.id === b.dataset.incRes), alVolver, true)));
@@ -3266,12 +3270,14 @@ function tabAlumno() {
   const porTipo = {}; L.forEach(i => (esConf(i) ? ['Confidencial'] : i.tipos || ['Otro']).forEach(t => porTipo[t] = (porTipo[t] || 0) + 1));
   const resp = (c?.resp || []).slice().sort((x, y) => (y.fecha || '').localeCompare(x.fecha || ''));
   const fam = respuestaFamilia(L, msgs, resp);
+  const AV = avisosDeAl(k);
   // Historial: todo lo que pasó con el alumno, lo más reciente primero.
   const hist = [
     ...L.map(i => ({ f: i.fecha, ic: '📋', t: `Incidencia: ${esConf(i) ? 'asunto confidencial' : (i.tipos || []).join(', ') || 'reporte'}`, d: `Reporta ${i.reporta || '—'}${i.asignatura ? `, ${i.asignatura}` : ''} · ${estTxt(i)}`, inc: i.id })),
     ...L.filter(i => i.cita).map(i => ({ f: i.cita.fecha, ic: '📅', t: `Cita con la familia, ${hora12(i.cita.hora)}`, d: i.cita.resultado ? `La familia ${RES_CITA[i.cita.resultado] || i.cita.resultado}` : i.cita.enviado ? 'Citatorio enviado' : 'Citatorio por enviar', inc: i.id })),
     ...L.flatMap(i => segBase(i).filter(x => x.autor && x.que && !(x.familia && resp.length)).map(x => ({ f: x.fecha, ic: '✍️', t: `${x.autor}${x.rol ? `, ${x.rol}` : ''}`, d: x.que, inc: i.id }))),
     ...resp.map(r => ({ f: r.fecha, ic: '📩', t: `Respuesta de la familia: ${(TIPOS_RESP.find(x => x[0] === r.tipo) || [, 'otra respuesta'])[1].toLowerCase()}`, d: `«${r.texto}»${Array.isArray(r.inc) && r.inc.length > 1 ? ` (sobre ${r.inc.length} reportes)` : ''}`, inc: (Array.isArray(r.inc) ? r.inc[0] : r.inc) || null })),
+    ...AV.map(av => ({ f: av.fecha, ic: tipoAv(av)[2], t: `Aviso a la familia: ${tipoAv(av)[1].toLowerCase()}`, d: `${av.que || ''}${av.acuerdos ? ` · Acuerdos: ${av.acuerdos}` : ''} · ${EST_AV[estAv(av)][0].toLowerCase()}` })),
     ...msgs.map(m => ({ f: fLoc(m.t), ic: '💬', t: `${TIPO_MSG[m.tipo] || 'Mensaje'} a la familia${m.canal && m.canal !== 'wa' ? ` (por ${CANAL[m.canal]})` : ''}`, d: m.resumen || '' })),
     ...R.map(r => ({ f: r.creadoISO, ic: '📝', t: `Reporte general de sus maestros${r.estado === 'abierto' ? ' (abierto)' : ''}`, d: `${Object.keys(r.enviados || {}).length} de ${r.materias.length} asignaturas llenas`, rep: r.id })),
   ].filter(x => x.f).sort((x, y) => (y.f || '').localeCompare(x.f || ''));
@@ -3283,11 +3289,12 @@ function tabAlumno() {
     <div class="resumen" style="margin-top:.6rem"><div><b>${L.length}</b>incidencias</div><div${pend.length ? ' class="mal"' : ''}><b>${pend.length}</b>sin cerrar</div><div><b>${aten.length}</b>atendidas</div><div><b>${msgs.length}</b>mensajes a la familia</div>${lec ? `<div><b>${r1(lec.prom)}</b>comprensión lectora</div>` : ''}</div>
     ${L.length ? `<p style="margin:.5rem 0 0;padding:.45rem .7rem;border-radius:10px;background:${fam.alerta ? '#FBEAEA' : '#EEF5EE'}">👪 <b>Respuesta de la familia:</b> ${esc(fam.txt)}${fam.alerta ? `<br><b style="color:var(--rojo)">⚠️ ${esc(fam.alerta)}</b>` : ''}</p>` : ''}
     ${Object.keys(porTipo).length ? `<p class="ayuda" style="margin:.4rem 0 0">${Object.entries(porTipo).sort((x, y) => y[1] - x[1]).map(([t, n]) => `${esc(t)}: ${n}`).join(' · ')}</p>` : ''}
-    <div class="fila-btn" style="margin-top:.6rem">${curp ? '<button type="button" class="btn oro chico" id="al-inc">Registrar incidencia</button><button type="button" class="btn linea chico" id="al-msg">💬 Mensaje a la familia</button><button type="button" class="btn linea chico" id="al-resp">📩 Anotar respuesta de la familia</button>' : ''}${L.length ? '<button type="button" class="btn linea chico" id="al-fam">📲 Avisar reportes a la familia</button>' : ''}${curp ? '<button type="button" class="btn linea chico" id="al-rep">📝 Pedir reporte general</button>' : ''}${L.length ? '<button type="button" class="btn linea chico" id="al-imp">🖨️ Imprimir expediente</button>' : ''}</div></div>
+    <div class="fila-btn" style="margin-top:.6rem">${curp ? '<button type="button" class="btn oro chico" id="al-inc">Registrar incidencia</button><button type="button" class="btn linea chico" id="al-aviso">📣 Aviso a la familia</button><button type="button" class="btn linea chico" id="al-msg">💬 Mensaje a la familia</button><button type="button" class="btn linea chico" id="al-resp">📩 Anotar respuesta de la familia</button>' : ''}${L.length ? '<button type="button" class="btn linea chico" id="al-fam">📲 Avisar reportes a la familia</button>' : ''}${curp ? '<button type="button" class="btn linea chico" id="al-rep">📝 Pedir reporte general</button>' : ''}${L.length ? '<button type="button" class="btn linea chico" id="al-imp">🖨️ Imprimir expediente</button>' : ''}</div></div>
   <div class="tarjeta"><h3 style="margin:0 0 .4rem">🔴 Lo pendiente</h3>
     ${pend.length || citas.length || Rab.length ? `${Rab.map(r => { const no = r.materias.filter(m => !(r.enviados || {})[m.id] && !/sin docente/i.test(m.docente || '')); return `<div class="rep-fila" style="display:block"><b>📝 Reporte general abierto</b> <small>· ${Object.keys(r.enviados || {}).length} de ${r.materias.length} asignaturas${r.limite ? ` · entrega: ${fCorta(r.limite)}${r.limite < hoy && no.length ? ' <b style="color:var(--rojo)">(vencido)</b>' : ''}` : ''}</small>${no.length ? `<br><small>Faltan: ${esc(no.map(m => m.docente).join(', '))}</small>` : ''} <button type="button" class="btn linea chico" data-al-rep="${r.id}">Abrir</button></div>`; }).join('')}
       ${pend.map(i => filaInc(i, false)).join('')}` : '<p class="vacio">✅ Nada pendiente con este alumno.</p>'}</div>
   ${aten.length ? `<details class="tarjeta"><summary><h3 style="display:inline">🟢 Atendidas (${aten.length})</h3></summary><div>${aten.map(i => filaInc(i, false)).join('')}</div></details>` : ''}
+  ${AV.length ? `<div class="tarjeta" id="al-avisos"><h3 style="margin:0 0 .2rem">📣 Avisos a la familia (${AV.length})</h3><p class="ayuda" style="margin:0 0 .4rem">No son reportes: el alumno no cometió falta.</p>${AV.map(filaAviso).join('')}</div>` : ''}
   <div class="tarjeta"><h3 style="margin:0 0 .4rem">🕓 Historial</h3>
     ${hist.length ? `<ol class="al-hist">${hist.map(h => `<li><span class="al-f">${fTab(String(h.f).includes('T') ? fLoc(h.f) : h.f)}</span><span class="al-ic">${h.ic}</span><span><b>${esc(h.t)}</b>${h.d ? `<br><small>${esc(h.d)}</small>` : ''}${h.inc ? ` <button type="button" class="btn-texto" data-hoy-ver="${h.inc}" style="color:var(--corteza)">ver</button>` : ''}${h.rep ? ` <button type="button" class="btn-texto" data-al-rep="${h.rep}" style="color:var(--corteza)">abrir</button>` : ''}</span></li>`).join('')}</ol>` : '<p class="vacio">Sin movimientos registrados.</p>'}
     ${lec ? `<p class="ayuda" style="margin-top:.6rem">📖 Comprensión lectora en el ciclo: promedio <b>${r1(lec.prom)}</b> en ${lec.cal.length} lectura${lec.cal.length === 1 ? '' : 's'} calificada${lec.cal.length === 1 ? '' : 's'}${lec.faltas ? `, ${lec.faltas} falta${lec.faltas === 1 ? '' : 's'}` : ''}${lec.noEntrego ? `, ${lec.noEntrego} sin entregar` : ''}.</p>` : ''}</div>`;
@@ -3296,6 +3303,8 @@ function tabAlumno() {
   $('#al-otro').addEventListener('click', () => { cvA.alumno = null; tabAlumno(); });
   $('#al-cont')?.addEventListener('click', () => formContacto(curp, aqui));
   $('#al-inc')?.addEventListener('click', () => formIncidencia(null, aqui, curp));
+  $('#al-aviso')?.addEventListener('click', () => formAviso(null, aqui, curp));
+  if ($('#al-avisos')) ligarAvisos($('#al-avisos'), aqui);
   $('#al-msg')?.addEventListener('click', () => formMensaje(curp, aqui));
   $('#al-resp')?.addEventListener('click', () => formRespuesta('', k));
   $('#al-fam')?.addEventListener('click', () => enviarAFamilia(L.slice().reverse(), aqui));
@@ -3663,7 +3672,7 @@ const CV_TABS = [['cv-hoy', 'Hoy'], ['cv-alumno', 'Alumnos'], ['cv-seg', 'Seguim
 // Sub-pestañas: Familias junta avisos, citas, agenda y mensajes; Tutores junta el semáforo por grupo y los links.
 const CV_SUB = {
   'cv-alumno': [['cv-alumno', 'Expediente'], ['incidencias', 'Incidencias'], ['reportes', 'Reporte general']],
-  'cv-avisar': [['cv-avisar', 'Por avisar'], ['cv-citas', 'Citas'], ['cv-agenda', 'Agenda de papás'], ['cv-msj', 'Mensajes enviados']],
+  'cv-avisar': [['cv-avisar', 'Por avisar'], ['cv-avisos', 'Avisos'], ['cv-citas', 'Citas'], ['cv-agenda', 'Agenda de papás'], ['cv-msj', 'Mensajes enviados']],
   'cv-personal': [['cv-personal', 'Fichas'], ['cv-grupo', 'Tutores por grupo'], ['cv-links', 'Links del personal']],
   'cv-docs': [['cv-docs', 'Documentos'], ['cv-ind', 'Indicadores'], ['cv-eia', 'Resultados EIA']] };
 const padreCV = t => (Object.entries(CV_SUB).find(([, l]) => l.some(([k]) => k === t)) || [t])[0];
@@ -3674,7 +3683,7 @@ function vigilarSubnav() {
   const panel = $('#panel'); if (!panel) return;
   const poner = () => {
     const sub = CV_SUB[padreCV(estado.pestana)]; if (!sub || panel.querySelector(':scope > .cv-subnav')) return;
-    panel.insertAdjacentHTML('afterbegin', `<nav class="cv-subnav">${sub.map(([k, t]) => `<button type="button" data-sub="${k}" aria-pressed="${estado.pestana === k}">${t}${k === 'cv-avisar' && incA.lista ? (n => n ? ` <span class="badge">${n}</span>` : '')(nAvisar()) : ''}</button>`).join('')}</nav>`);
+    panel.insertAdjacentHTML('afterbegin', `<nav class="cv-subnav">${sub.map(([k, t]) => `<button type="button" data-sub="${k}" aria-pressed="${estado.pestana === k}">${t}${k === 'cv-avisar' && incA.lista ? (n => n ? ` <span class="badge">${n}</span>` : '')(nAvisar() - avPend().length) : k === 'cv-avisos' && incA.lista ? (n => n ? ` <span class="badge">${n}</span>` : '')(avPend().length) : ''}</button>`).join('')}</nav>`);
     panel.querySelectorAll(':scope > .cv-subnav [data-sub]').forEach(b => b.addEventListener('click', () => { if (estado.pestana === 'reportes' && b.dataset.sub !== 'reportes') soltarReporte(); if (b.dataset.sub === 'cv-alumno' && estado.pestana !== 'cv-alumno') cvA.alumno = null; estado.pestana = b.dataset.sub; panelDirectivo(); }));
   };
   subObs?.disconnect(); subObs = new MutationObserver(poner); subObs.observe(panel, { childList: true }); poner();
@@ -3682,7 +3691,7 @@ function vigilarSubnav() {
 const fLoc = iso => { if (!iso) return ''; const d = new Date(iso); return isNaN(d) ? String(iso).slice(0, 10) : d.toLocaleDateString('en-CA'); };
 const hLoc = iso => hora12(new Date(iso).toTimeString().slice(0, 5));
 const avisadoInc = i => !!(i.avisoFam || i.cita?.enviado);
-const nAvisar = () => new Set(porAvisar(sumarDias(hoyISO(), -7)).map(claveAl)).size + citPorEnviar().length;
+const nAvisar = () => new Set(porAvisar(sumarDias(hoyISO(), -7)).map(claveAl)).size + citPorEnviar().length + avPend().length;
 const porAvisar = desde => (incA.lista || []).filter(i => !avisadoInc(i) && !i.noAvisar && !i.cita && (!desde || (i.fecha || '') >= desde));
 const citPorEnviar = () => (incA.lista || []).filter(i => i.cita && !i.cita.enviado && !i.cita.resultado);
 const cvA = { rango: 'semana', mRango: 'hoy', mGrupo: 'todos' };
@@ -4248,8 +4257,10 @@ function tabHoy() {
       <button type="button" class="hoy-flecha" id="hd-sig" aria-label="Día siguiente" ${esHoy ? 'disabled' : ''}>›</button>
       ${esHoy ? '' : '<button type="button" class="btn linea chico" id="hd-hoy">Volver a hoy</button>'}</div>
     <div class="resumen hoy-res"><button type="button" data-ir="hoy-solo" aria-pressed="${verDia}"><b>${deHoy}</b>reportes ${deDia}${pendDia ? `<small class="hoy-pend">${pendDia} con avisos pendientes</small>` : ''}</button><button type="button" data-ir="hoy-hacer"><b>${porHacer.length}</b>por hacer</button><button type="button" data-ir="cv-citas"><b>${citasHoy.length}</b>citas ${deDia}</button><button type="button" data-ir="cv-msj"><b>${msj}</b>mensajes ${deDia}</button></div>
-    <div class="fila-btn"><button type="button" class="btn oro" id="cv-nueva">Registrar incidencia</button>${nAvisar() ? `<button type="button" class="btn linea" id="cv-ir-av">📲 Avisos a familias en serie (${nAvisar()})</button>` : ''}<button type="button" class="btn linea" id="cv-ir-lk">🔗 Links del personal</button><button type="button" class="btn linea" id="cv-parte">📄 Reportes: director y tutores</button></div>
+    <div class="fila-btn"><button type="button" class="btn oro" id="cv-nueva">Registrar incidencia</button><button type="button" class="btn linea" id="cv-aviso">📣 Aviso a la familia</button>${nAvisar() ? `<button type="button" class="btn linea" id="cv-ir-av">📲 Avisos a familias en serie (${nAvisar()})</button>` : ''}<button type="button" class="btn linea" id="cv-ir-lk">🔗 Links del personal</button><button type="button" class="btn linea" id="cv-parte">📄 Reportes: director y tutores</button></div>
     <div class="fila-btn" style="margin:.2rem 0 0"><small class="ayuda" style="align-self:center">Mostrar reportes de:</small>${[['7', 'Última semana'], ['30', 'Último mes'], ['todo', 'Todos']].map(([k, t]) => `<button type="button" class="btn ${(cvA.hRango || '7') === k ? 'oro' : 'linea'} chico" data-hr="${k}">${t}</button>`).join('')}</div></div>
+    ${(() => { const P = avPend(); return P.length ? `<div class="tarjeta" id="hoy-avisos" style="border-left:4px solid #D9822B"><h3 style="margin:0 0 .3rem">📣 Avisos a familias por enviar (${P.length})</h3><p class="ayuda" style="margin:0 0 .4rem">Accidentes o alumnos afectados por un compañero: no son reportes, pero la familia debe saberlo.</p>${P.map(filaAviso).join('')}</div>` : ''; })()}
+    ${cajaAcoso()}
     ${avisosHoyExtra(hoy)}
     ${citasHoy.length || proxCitas.length ? `<div class="tarjeta"><h3 style="margin:0 0 .3rem">📅 Citas de esta semana</h3>${[...new Set([...citasHoy, ...proxCitas])].map(i => `<p style="margin:.2rem 0"><b>${i.cita.fecha === hoy ? 'Hoy' : fTab(i.cita.fecha)}, ${hora12(i.cita.hora)}</b> · ${esc(titulo(nomInc(i)))} <small>· ${esc(grpInc(i).replace(/^(\d)/, '$1.° '))} · con ${esc(i.cita.con || '—')}</small> ${i.cita.fecha <= hoy ? `<button type="button" class="btn linea chico" data-inc-res="${i.id}">Anotar cómo fue</button>` : ''}</p>`).join('')}</div>` : ''}
     ${verDia ? `<div class="tarjeta" id="hoy-solo" style="border:2px solid var(--oro, #E3B85C)"><div class="fila-btn" style="justify-content:space-between;align-items:center;margin:0 0 .4rem"><h2 style="margin:0">📋 Reportes ${deDia} (${deHoy})</h2>
@@ -4260,6 +4271,9 @@ function tabHoy() {
     ${enSeg.length ? `<div class="tarjeta"><h2 style="margin-bottom:.2rem">🟡 Avisados, en seguimiento (${enSeg.length})</h2><p class="ayuda" style="margin:0 0 .5rem">Ya se avisó a todos; falta cerrar el caso con «Seguimiento» cuando quede atendido.</p>${enSeg.map(i => tarjeta(i, 'amarillo')).join('')}</div>` : ''}
     ${listos.length ? `<details class="tarjeta hoy-listos"><summary><h2 style="display:inline">🟢 Resueltos (${listos.length})</h2></summary>${listos.map(i => tarjeta(i, 'verde')).join('')}</details>` : ''}`;
   $('#cv-nueva').addEventListener('click', () => formIncidencia());
+  $('#cv-aviso')?.addEventListener('click', () => formAviso());
+  if ($('#hoy-avisos')) ligarAvisos($('#hoy-avisos'), null);
+  ligarIrAl(p);
   $('#cv-ir-av')?.addEventListener('click', () => { estado.pestana = 'cv-avisar'; panelDirectivo(); });
   $('#cv-ir-lk').addEventListener('click', () => linksMaestros());
   $('#cv-parte')?.addEventListener('click', () => parteDia(dia));
@@ -4299,6 +4313,140 @@ function calendarioDias(sel, alElegir, mes) {
 }
 
 /* ---------- Por avisar: envío en serie ---------- */
+/* ---------- Avisos a la familia ----------
+   Comunicaciones con la familia cuando el alumno NO cometió una falta: fue afectado por un compañero, tuvo un accidente
+   o hay algo que la familia debe saber. Se guardan como incidencias con clase 'aviso' (en «incidencias» o en el link del
+   maestro), quedan en el expediente y en el historial de mensajes, pero no cuentan como reportes. */
+const TIPOS_AVISO = [['afectado', 'Fue afectado(a) por un compañero', '👥'], ['accidente', 'Accidente o salud', '🩹'], ['informativo', 'Aviso informativo', 'ℹ️']];
+const tipoAv = av => TIPOS_AVISO.find(t => t[0] === av.tipoAviso) || TIPOS_AVISO[2];
+const estAv = av => av.estado === 'cerrado' ? 'cerrado' : av.avisoFam ? 'enviado' : 'pendiente';
+const EST_AV = { pendiente: ['Falta avisar a la familia', '#FBEAEA', '#8A1C1C'], enviado: ['Familia avisada', '#FFF4D6', '#5A4200'], cerrado: ['Cerrado', '#E6F2E8', '#1E5B2E'] };
+const avPend = () => (incA.avisos || []).filter(a => estAv(a) === 'pendiente');
+const avisosDeAl = k => (incA.avisos || []).filter(a => claveAl(a) === k).sort((x, y) => (y.fecha || '').localeCompare(x.fecha || ''));
+const horaYa = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+// Alumnos afectados por compañeros dos o más veces en los últimos 30 días: posible acoso.
+function posibleAcoso() {
+  const desde = sumarDias(hoyISO(), -30), por = {};
+  (incA.avisos || []).filter(a => a.tipoAviso === 'afectado' && (a.fecha || '') >= desde).forEach(a => (por[claveAl(a)] ||= []).push(a));
+  return Object.values(por).filter(L => L.length >= 2).sort((a, b) => b.length - a.length);
+}
+function textoAviso(av) {
+  const cuando = `${av.fecha === hoyISO() ? 'hoy' : `el ${fCorta(av.fecha)}`}${av.hora ? `, a las ${hora12(av.hora)}` : ''}`;
+  const que = { afectado: `${cuando} su hijo(a) fue afectado(a) por la conducta de un compañero`, accidente: `${cuando} su hijo(a) tuvo un accidente en la escuela`, informativo: 'tenemos un aviso sobre su hijo(a)' }[av.tipoAviso] || 'tenemos un aviso sobre su hijo(a)';
+  return `Buenas tardes, familia de ${titulo(nomInc(av))}, de ${gNomInc(grpInc(av)).replace(/[«»]/g, '')}. Le escribe la Subdirección de la Escuela Secundaria Técnica 17, turno vespertino, para informarle que ${que}${av.asignatura ? ` (${av.asignatura})` : ''}.
+
+Lo que pasó: ${av.que || ''}${av.hizo ? `
+
+Lo que hizo la escuela: ${av.hizo}` : ''}${av.tipoAviso === 'afectado' ? `
+
+Su hijo(a) no cometió ninguna falta. Le avisamos para que esté enterado(a) y pueda platicarlo con él o ella en casa.` : ''}
+
+Quedamos a sus órdenes para cualquier duda. Gracias.`;
+}
+function filaAviso(av) {
+  const t = tipoAv(av), e = EST_AV[estAv(av)], li = av.incId ? (incA.lista || []).find(i => i.id === av.incId) : null;
+  return `<div class="rep-fila" style="display:block;border-left:4px solid ${av.tipoAviso === 'accidente' ? '#D9822B' : av.tipoAviso === 'afectado' ? '#7A5BC4' : '#6B8BB5'}">
+    <b>${t[2]} ${esc(titulo(nomInc(av)))}</b> <small>· ${gNomInc(grpInc(av))} · ${esc(t[1])} · ${fCorta(av.fecha)}${av.hora ? `, ${hora12(av.hora)}` : ''}${av.reporta ? ` · informa ${esc(av.reporta)}` : ''}${av.origen === 'maestro' ? ' (desde su link)' : ''}</small>
+    <span class="etiqueta" style="background:${e[1]};color:${e[2]}">${e[0]}</span>
+    <p style="margin:.3rem 0 0"><small><b>Lo que pasó:</b> ${esc(av.que || '')}${av.hizo ? `<br><b>Lo que hizo la escuela:</b> ${esc(av.hizo)}` : ''}${li ? `<br>🔗 Ligado al reporte de ${esc(titulo(nomInc(li)))} del ${fCorta(li.fecha)} (esto no se le dice a la familia)` : ''}${av.respuesta ? `<br>📩 <b>Respuesta de la familia:</b> ${esc(av.respuesta)}` : ''}${av.acuerdos ? `<br>🤝 <b>Acuerdos:</b> ${esc(av.acuerdos)}` : ''}${av.avisoFam ? `<br>📨 Avisado el ${fTab(fLoc(av.avisoFam))}` : ''}</small></p>
+    <div class="fila-btn" style="margin-top:.35rem">${estAv(av) === 'pendiente' ? `<button type="button" class="btn oro chico" data-av-env="${av.id}">📲 Avisar a la familia</button>` : `<button type="button" class="btn linea chico" data-av-env="${av.id}">Volver a enviar</button>`}${estAv(av) !== 'cerrado' ? `<button type="button" class="btn linea chico" data-av-cer="${av.id}">Respuesta y cierre</button>` : ''}<button type="button" class="btn linea chico" data-av-ed="${av.id}">Editar</button>${av.curp ? `<button type="button" class="btn linea chico" data-ir-al="${esc(claveAl(av))}">Expediente</button>` : ''}</div></div>`;
+}
+function ligarAvisos(cont, alVolver) {
+  const de = id => (incA.avisos || []).find(a => a.id === id);
+  cont.querySelectorAll('[data-av-env]').forEach(b => b.addEventListener('click', () => enviarAviso(de(b.dataset.avEnv), alVolver)));
+  cont.querySelectorAll('[data-av-cer]').forEach(b => b.addEventListener('click', () => cerrarAviso(de(b.dataset.avCer), alVolver)));
+  cont.querySelectorAll('[data-av-ed]').forEach(b => b.addEventListener('click', () => formAviso(de(b.dataset.avEd), alVolver)));
+}
+function formAviso(av = null, alVolver = null, curpPre = '', liga = null) {
+  const x = av || { fecha: liga?.fecha || hoyISO(), hora: liga?.hora || horaYa(), tipoAviso: liga ? 'afectado' : 'accidente', curp: curpPre || undefined, asignatura: liga?.asignatura || '', incId: liga?.id || null,
+    hizo: liga ? `Se levantó un reporte al alumno responsable y se le dará seguimiento.` : '' };
+  abrirModal(av ? 'Editar aviso a la familia' : 'Nuevo aviso a la familia', `
+    <p class="ayuda" style="margin-top:0">Un aviso no es un reporte: el alumno no cometió falta. Queda en su expediente y en el historial de mensajes, pero no cuenta en sus reportes.</p>
+    ${liga ? `<p class="aviso-dir" style="margin:.2rem 0 .6rem">🔗 Ligado al reporte de <b>${esc(titulo(nomInc(liga)))}</b> del ${fCorta(liga.fecha)}. Elige abajo al alumno <b>afectado</b>.</p>` : ''}
+    <div class="campo"><label for="av-al">Alumno ${liga ? 'afectado' : ''}</label>${selectorAlumno('av', x.curp).replace('id="av-al"', 'id="av-al"')}</div>
+    <div class="rp-nums"><div class="campo"><label for="av-tipo">Tipo de aviso</label><select id="av-tipo">${TIPOS_AVISO.map(([k, t, ic]) => `<option value="${k}" ${x.tipoAviso === k ? 'selected' : ''}>${ic} ${t}</option>`).join('')}</select></div>
+      <div class="campo"><label for="av-asig">Clase o lugar</label><input id="av-asig" value="${esc(x.asignatura || '')}" placeholder="Educación Física, receso, entrada…"></div></div>
+    <div class="rp-nums"><div class="campo"><label for="av-f">Fecha</label><input id="av-f" type="date" value="${x.fecha || hoyISO()}"></div><div class="campo"><label for="av-h">Hora</label><input id="av-h" type="time" value="${x.hora || ''}"></div></div>
+    <div class="campo"><label for="av-rep">Quién informa</label><input id="av-rep" list="av-reps" value="${esc(x.reporta || '')}" placeholder="Nombre del maestro o de quien vio lo que pasó"><datalist id="av-reps">${nombresPersonal().map(n => `<option>${esc(n)}</option>`).join('')}</datalist></div>
+    <div class="campo"><label for="av-que">Lo que pasó</label><textarea id="av-que" rows="3" maxlength="1500">${esc(x.que || '')}</textarea>
+      <p class="rp-ej">💡 Ejemplo: En la clase de Educación Física se cortó la palma de la mano izquierda con la orilla de una banca. ${liga ? '<br><b>No escribas el nombre del otro alumno:</b> el mensaje dice «un compañero».' : ''}</p></div>
+    <div class="campo"><label for="av-hizo">Lo que hizo la escuela</label><textarea id="av-hizo" rows="2" maxlength="1000">${esc(x.hizo || '')}</textarea>
+      <p class="rp-ej">💡 Ejemplo: Se le lavó la herida y se le puso una gasa; está tranquilo y se quedó en clases.</p></div>
+    <p id="av-err" class="error" role="alert"></p>
+    <div class="fila-btn"><button type="button" class="btn oro" id="av-ok">${av ? 'Guardar' : 'Guardar y avisar a la familia'}</button>${av ? '<button type="button" class="btn linea" id="av-borrar">Eliminar</button>' : ''}</div>`);
+  $('#av-ok').addEventListener('click', async e => {
+    const curp = $('#av-al').value, a = estado.alumnos.find(z => z.curp === curp);
+    const d = { ...x, clase: 'aviso', curp: curp || null, tipoAviso: $('#av-tipo').value, asignatura: $('#av-asig').value.trim(), fecha: $('#av-f').value, hora: $('#av-h').value,
+      reporta: $('#av-rep').value.trim(), que: $('#av-que').value.trim(), hizo: $('#av-hizo').value.trim(), estado: x.estado || 'pendiente' };
+    if (a) { d.alumno = nombreCompleto(a); d.grado = a.grado; d.grupo = a.grupo; }
+    if (!a && !av) { $('#av-err').textContent = 'Elige al alumno de la lista.'; return; }
+    if (!d.fecha || d.que.length < 5) { $('#av-err').textContent = 'Falta la fecha o lo que pasó.'; return; }
+    delete d.id; delete d._ruta; e.target.disabled = true;
+    try {
+      let id = av?.id;
+      if (av) await setDoc(refInc(av), d); else { d.origen = 'manual'; d.creadoISO = new Date().toISOString(); id = (await addDoc(collection(db, 'incidencias'), d)).id; }
+      bitacora(av ? 'aviso a la familia editado' : 'aviso a la familia registrado', d.alumno); cerrarModal();
+      await trasGuardarInc(alVolver);
+      if (!av) { const nuevo = (incA.avisos || []).find(z => (id && z.id === id) || (z.creadoISO === d.creadoISO && z.curp === d.curp)); if (nuevo) enviarAviso(nuevo, alVolver); }
+      else aviso('Aviso guardado.');
+    } catch (er) { e.target.disabled = false; cerrarModal(); errorInc(er); }
+  });
+  $('#av-borrar')?.addEventListener('click', async () => { if (!confirm('¿Eliminar este aviso? No se puede deshacer.')) return;
+    try { await deleteDoc(refInc(av)); bitacora('aviso a la familia eliminado', x.alumno); cerrarModal(); await trasGuardarInc(alVolver); } catch (er) { cerrarModal(); errorInc(er); } });
+}
+async function enviarAviso(av, alVolver) {
+  if (!av) return;
+  if (!contA.mapa) { try { await cargarContactos(); } catch { contA.mapa = {}; } }
+  const cont = av.curp ? contA.mapa[av.curp] : null;
+  abrirModal('Avisar a la familia', `<p>${lineaPara(cont, 'con el aviso ya escrito')}</p>
+    <div class="campo"><label for="ea-txt">Mensaje (puedes corregirlo antes de enviar)</label><textarea id="ea-txt" rows="11">${esc(textoAviso(av))}</textarea></div>
+    <p class="ayuda">Revisa que no aparezca el nombre de otro alumno. Al enviar queda registrado que la escuela avisó a la familia (fecha y hora), como evidencia.</p>
+    <div class="fila-btn">${btnPrincipal('ea-env', cont, 'el aviso')}${av.curp ? '<button type="button" class="btn linea" id="ea-tel">Editar teléfono</button>' : ''}</div>${btnsCanal(cont)}`);
+  $('#ea-tel')?.addEventListener('click', () => formContacto(av.curp, () => enviarAviso(av, alVolver)));
+  document.querySelectorAll('#modal-cuerpo [data-canal]').forEach(b => b.addEventListener('click', async () => {
+    const canal = b.dataset.canal, txt = $('#ea-txt').value.trim(); if (!txt) return;
+    await enviarCanal(canal, cont, txt);
+    const t = new Date().toISOString();
+    try { await updateDoc(refInc(av), { avisoFam: t, canalAviso: canal, estado: av.estado === 'cerrado' ? 'cerrado' : 'enviado' }); av.avisoFam = t;
+      if (av.curp) await registrarMsg(av.curp, { tipo: 'aviso', canal, txt, inc: [av.id], alumno: titulo(nomInc(av)), g: grpInc(av), resumen: tipoAv(av)[1] });
+      bitacora('aviso enviado a la familia', nomInc(av)); cerrarModal(); await trasGuardarInc(alVolver); aviso('Aviso registrado como enviado.'); }
+    catch (e) { cerrarModal(); errorInc(e); }
+  }));
+}
+function cerrarAviso(av, alVolver) {
+  if (!av) return;
+  abrirModal('Respuesta de la familia y cierre', `<p><b>${esc(titulo(nomInc(av)))}</b> · ${esc(tipoAv(av)[1])} · ${fCorta(av.fecha)}</p>
+    <div class="campo"><label for="ca-resp">¿Qué contestó la familia?</label><textarea id="ca-resp" rows="3">${esc(av.respuesta || '')}</textarea><p class="rp-ej">💡 Ejemplo: La mamá agradeció el aviso y dijo que lo llevará al médico por la tarde.</p></div>
+    <div class="campo"><label for="ca-ac">Acuerdos (si hubo)</label><textarea id="ca-ac" rows="2">${esc(av.acuerdos || '')}</textarea><p class="rp-ej">💡 Ejemplo: Si mañana le duele, la mamá avisará por la mañana.</p></div>
+    <label class="check"><input type="checkbox" id="ca-cerrar" checked> Cerrar el aviso (ya no requiere nada más)</label>
+    <div class="fila-btn"><button type="button" class="btn oro" id="ca-ok">Guardar</button></div>`);
+  $('#ca-ok').addEventListener('click', async e => { e.target.disabled = true;
+    const d = { respuesta: $('#ca-resp').value.trim(), acuerdos: $('#ca-ac').value.trim(), estado: $('#ca-cerrar').checked ? 'cerrado' : (av.avisoFam ? 'enviado' : 'pendiente') };
+    if (d.estado === 'cerrado') d.cerradoISO = new Date().toISOString();
+    try { await updateDoc(refInc(av), d); bitacora('aviso a la familia ' + (d.estado === 'cerrado' ? 'cerrado' : 'actualizado'), nomInc(av)); cerrarModal(); await trasGuardarInc(alVolver); aviso('Guardado.'); }
+    catch (er) { cerrarModal(); errorInc(er); } });
+}
+function cajaAcoso() {
+  const A = posibleAcoso(); if (!A.length) return '';
+  return `<div class="tarjeta" style="border-left:4px solid #8A1C1C"><h3 style="margin:0 0 .3rem">⚠️ Posible acoso</h3><p class="ayuda" style="margin:0 0 .4rem">Alumnos afectados por compañeros dos o más veces en los últimos 30 días. Conviene revisar sus casos con su tutor.</p>
+    ${A.map(L => `<div class="rep-fila" style="display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;align-items:center"><span><b>${esc(titulo(nomInc(L[0])))}</b> <small>· ${gNomInc(grpInc(L[0]))} · ${L.length} veces: ${L.map(a => fCorta(a.fecha)).join(', ')}</small></span><button type="button" class="btn linea chico" data-ir-al="${esc(claveAl(L[0]))}">Ver expediente</button></div>`).join('')}</div>`;
+}
+function tabAvisos() {
+  if (!cvCargar('cv-avisos')) return;
+  const A = incA.avisos || [], P = A.filter(a => estAv(a) === 'pendiente'), E = A.filter(a => estAv(a) === 'enviado'), C = A.filter(a => estAv(a) === 'cerrado');
+  const p = $('#panel');
+  p.innerHTML = `<div class="tarjeta"><h2>📣 Avisos a la familia</h2>
+    <p class="ayuda">Para cuando el alumno <b>no cometió una falta</b>: lo ofendió o lo agredió un compañero, tuvo un accidente o hay algo que su familia debe saber. Queda en su expediente, pero <b>no cuenta como reporte</b>.</p>
+    <details class="ayuda-det"><summary>¿Cómo funciona?</summary><p class="ayuda">1. Toca «Nuevo aviso» o, desde el reporte del alumno que agredió, «👥 Avisar a la familia del afectado». 2. Se abre el mensaje listo para WhatsApp o SMS; revísalo y envíalo. 3. Cuando la familia conteste, toca «Respuesta y cierre» y anota la respuesta y los acuerdos. Los maestros también pueden mandar avisos desde su link (por ejemplo, un accidente en su clase) y te llegan aquí.</p></details>
+    <div class="fila-btn"><button type="button" class="btn oro" id="av-nuevo">Nuevo aviso</button></div></div>
+  ${cajaAcoso()}
+  <div class="tarjeta"><h3 style="margin:0 0 .3rem">🔴 Por avisar (${P.length})</h3>${P.length ? P.map(filaAviso).join('') : '<p class="vacio">✅ No hay avisos pendientes.</p>'}</div>
+  ${E.length ? `<div class="tarjeta"><h3 style="margin:0 0 .3rem">🟡 Avisados, sin cerrar (${E.length})</h3>${E.map(filaAviso).join('')}</div>` : ''}
+  ${C.length ? `<details class="tarjeta"><summary><h3 style="display:inline">🟢 Cerrados (${C.length})</h3></summary>${C.map(filaAviso).join('')}</details>` : ''}`;
+  const aqui = () => { if (estado.pestana === 'cv-avisos') tabAvisos(); };
+  $('#av-nuevo').addEventListener('click', () => formAviso(null, aqui));
+  ligarAvisos(p, aqui); ligarIrAl(p);
+}
 function tabAvisar() {
   if (!cvA.vistos) cvA.vistos = [];
   if (!cvCargar('cv-avisar')) return;
@@ -4765,6 +4913,8 @@ function formCita(i, alVolver, resultado) {
     catch (e) { cerrarModal(); errorInc(e); }
   });
 }
+// Asignaturas que aparecen en «Maestros por grupo», para dar de alta a un maestro nuevo.
+const MATS_PLANT = plant => [...new Set(Object.values(plant || {}).flat().map(m => m.materia).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
 // Links personales: uno por maestro (de la plantilla de maestros por grupo).
 async function linksMaestros() {
   abrirModal('Links del personal', '<p class="cargando">Cargando…</p>');
@@ -4786,16 +4936,35 @@ async function linksMaestros() {
     $('#modal-cuerpo').innerHTML = `<p class="ayuda">Cada maestro tiene su propio link: sus reportes llegan con su nombre. Mándaselo una vez por WhatsApp. Si alguien pierde el suyo o deja la escuela, desactívalo y genera otro.</p>
       <div class="fila-btn"><button type="button" class="btn oro" id="lk-todos">Generar los links que faltan (${nombres.filter(n => !activos.has(n)).length})</button><button type="button" class="btn linea" id="lk-act">Actualizar la lista de alumnos en los links</button></div>
       <p class="ayuda">Usa «Actualizar la lista de alumnos» cuando des de alta o de baja a un alumno.</p>
-      <div class="rep-fila" style="display:block;background:#F6EEDC"><b>Agregar otra persona</b> <small class="ayuda">(prefectura, trabajo social, administrativos, intendencia, Dirección…)</small>
-        <div class="rp-nums"><div class="campo"><label for="lk-nom">Nombre</label><input id="lk-nom" placeholder="Por ejemplo: Verónica Pérez"></div><div class="campo"><label for="lk-car">Cargo</label><select id="lk-car">${CARGOS_PERS.filter(c => c !== 'Docente').map(c => `<option>${c}</option>`).join('')}</select></div></div>
-        <div class="fila-btn" style="margin:0"><button type="button" class="btn oro chico" id="lk-add">Generar su link</button></div></div>
+      <div class="rep-fila" style="display:block;background:#F6EEDC"><b>Agregar otra persona</b> <small class="ayuda">(maestro nuevo, prefectura, trabajo social, administrativos, intendencia, Dirección…)</small>
+        <div class="rp-nums"><div class="campo"><label for="lk-nom">Nombre completo</label><input id="lk-nom" placeholder="Por ejemplo: Verónica Pérez"></div><div class="campo"><label for="lk-car">Cargo</label><select id="lk-car">${CARGOS_PERS.map(c => `<option ${c === 'Docente' ? 'selected' : ''}>${c}</option>`).join('')}</select></div></div>
+        <div id="lk-doc"><div class="campo"><label for="lk-mat">Asignatura que da</label><select id="lk-mat">${MATS_PLANT(plant).map(m => `<option>${esc(m)}</option>`).join('')}</select></div>
+          <p class="ayuda" style="margin:.2rem 0">¿En qué grupos? Queda como su maestro(a) de esa asignatura; si el grupo ya tenía a alguien, lo reemplaza solo en los grupos que marques.</p>
+          <div class="fila-btn" style="margin:.1rem 0 .4rem">${Object.keys(plant || {}).sort().map(g => { return `<label class="check" style="margin-right:.6rem"><input type="checkbox" data-lk-g="${g}"> ${g[0]}.° ${esc(g.slice(1))}</label>`; }).join('')}</div>
+          <p class="ayuda" id="lk-ahora" style="margin:0 0 .3rem"></p></div>
+        <div class="fila-btn" style="margin:0"><button type="button" class="btn oro chico" id="lk-add">Agregar y generar su link</button></div></div>
       ${nombres.map(n => { const l = activos.get(n); return `<div class="rep-fila" style="display:block"><b>${esc(n)}</b> <small class="ayuda">· ${cargo[n] === 'Docente' ? esc([...roster[n]].join(', ')) : esc(cargo[n])}</small>
         <div class="fila-btn" style="margin-top:.3rem">${l ? `<a class="btn oro chico" href="${soloDig(telDe(n)).length === 10 ? waTel(telDe(n), msj(n, l.id)) : 'https://wa.me/?text=' + encodeURIComponent(msj(n, l.id))}" target="_blank" rel="noopener">Enviar por WhatsApp${soloDig(telDe(n)).length === 10 ? '' : ' (escoger contacto)'}</a><button type="button" class="btn linea chico" data-lk-cp="${l.id}">Copiar link</button><button type="button" class="btn linea chico" data-lk-off="${l.id}">Desactivar</button>` : `<button type="button" class="btn linea chico" data-lk-new="${esc(n)}">Generar link</button>`}</div></div>`; }).join('') || '<p>No hay maestros en la plantilla. Revisa «Maestros por grupo» en la pestaña de Reportes.</p>'}`;
     const crear = async lista => { const lote = writeBatch(db), al = snap(); lista.forEach(n => { const t = nuevoToken(), d = { maestro: n, cargo: cargo[n] || 'Docente', materias: [...(roster[n] || [])], activo: true, alumnos: al, creadoISO: new Date().toISOString() }; lote.set(doc(db, 'buzon', t), d); activos.set(n, { id: t, ...d }); }); await lote.commit(); bitacora('links de maestros generados', `${lista.length}`); };
+    // Maestro nuevo: se agrega a «Maestros por grupo» en la asignatura y grupos que se marquen, y se le genera su link.
+    const verDoc = () => { $('#lk-doc').hidden = $('#lk-car').value !== 'Docente'; ahora(); };
+    const ahora = () => { const mat = $('#lk-mat').value, gs = [...document.querySelectorAll('[data-lk-g]:checked')].map(c => c.dataset.lkG);
+      const prev = gs.map(g => [g, ((plant[g] || []).find(m => m.materia === mat) || {}).docente]).filter(([, d]) => d && !/sin docente/i.test(d));
+      $('#lk-ahora').innerHTML = prev.length ? `Reemplaza a: ${prev.map(([g, d]) => `${esc(d)} (${g[0]}.° ${esc(g.slice(1))})`).join(', ')}.` : ''; };
+    $('#lk-car').addEventListener('change', verDoc); $('#lk-mat').addEventListener('change', ahora); document.querySelectorAll('[data-lk-g]').forEach(c => c.addEventListener('change', ahora)); verDoc();
     $('#lk-add').addEventListener('click', async e => { const n = $('#lk-nom').value.replace(/\s+/g, ' ').trim(); if (n.length < 3) { aviso('Escribe el nombre.', true); return; }
       if (activos.has(n)) { aviso('Esa persona ya tiene link.', true); return; }
-      roster[n] = new Set(); cargo[n] = $('#lk-car').value; nombres = [n, ...nombres.filter(x => x !== n)]; e.target.disabled = true;
-      try { await crear([n]); aviso('Link generado. Ahora envíaselo.'); pintar(); } catch (x) { console.error(x); aviso('No se pudo generar.', true); e.target.disabled = false; } });
+      const car = $('#lk-car').value, mat = $('#lk-mat').value, gs = [...document.querySelectorAll('[data-lk-g]:checked')].map(c => c.dataset.lkG);
+      if (car === 'Docente' && !gs.length) { aviso('Marca al menos un grupo donde da clase.', true); return; }
+      e.target.disabled = true;
+      if (car === 'Docente') {
+        const copia = JSON.parse(JSON.stringify(plant || {}));
+        gs.forEach(g => { const L = copia[g] ||= [], k = L.findIndex(m => m.materia === mat); if (k >= 0) L[k] = { ...L[k], docente: n }; else L.push({ materia: mat, docente: n }); });
+        if (await guardarPlantilla(copia) === -1) { e.target.disabled = false; return; }
+        plant = copia;
+      }
+      roster[n] = new Set(car === 'Docente' ? [mat] : []); cargo[n] = car; nombres = [n, ...Object.keys(roster).filter(x => x !== n).sort((a, b) => (cargo[a] === 'Docente') - (cargo[b] === 'Docente') || a.localeCompare(b, 'es'))];
+      try { await crear([n]); aviso(car === 'Docente' ? `Listo: ${n} quedó en «Maestros por grupo» y ya tiene su link. Envíaselo.` : 'Link generado. Ahora envíaselo.'); pintar(); } catch (x) { console.error(x); aviso('No se pudo generar.', true); e.target.disabled = false; } });
     $('#lk-todos').addEventListener('click', async e => { const f = nombres.filter(n => !activos.has(n)); if (!f.length) return; e.target.disabled = true; try { await crear(f); aviso(`${f.length} links generados.`); pintar(); } catch (x) { console.error(x); aviso('No se pudieron generar. Revisa las reglas.', true); e.target.disabled = false; } });
     $('#lk-act').addEventListener('click', async e => { e.target.disabled = true; try { const lote = writeBatch(db), al = snap(); activos.forEach(l => lote.update(doc(db, 'buzon', l.id), { alumnos: al })); await lote.commit(); aviso('Listas actualizadas.'); } catch (x) { console.error(x); aviso('No se pudo actualizar.', true); } e.target.disabled = false; });
     document.querySelectorAll('[data-lk-new]').forEach(b => b.addEventListener('click', async () => { try { await crear([b.dataset.lkNew]); pintar(); } catch (x) { console.error(x); aviso('No se pudo generar.', true); } }));

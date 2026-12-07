@@ -51,9 +51,9 @@ async function iniciar() {
 function cab() {
   return `<div class="rp-alumno"><p class="rp-kicker">Reportes de incidencias · EST 17 Vespertino</p><h1>${esc(B.maestro)}</h1>${B.cargo && B.cargo !== 'Docente' ? `<p style="margin:0 0 .3rem;color:#fff"><b>${esc(B.cargo)}</b></p>` : ''}
     <p>Este link es solo tuyo: tus reportes llegan a la Subdirección con tu nombre. No lo compartas.</p></div>
-    <div class="fila-btn" style="margin:0 0 1rem"><button type="button" class="btn ${vistaAct === 'nuevo' ? 'oro' : 'linea'}" data-v="nuevo">Nuevo reporte</button><button type="button" class="btn ${vistaAct === 'mios' ? 'oro' : 'linea'}" data-v="mios">Mis reportes</button>${B.tutorDe ? `<button type="button" class="btn ${vistaAct === 'grupo' ? 'oro' : 'linea'}" data-v="grupo">Mi grupo ${B.tutorDe[0]}.° ${B.tutorDe.slice(1)} (tutor)</button>` : ''}</div>`;
+    <div class="fila-btn" style="margin:0 0 1rem"><button type="button" class="btn ${vistaAct === 'nuevo' ? 'oro' : 'linea'}" data-v="nuevo">Nuevo reporte</button><button type="button" class="btn ${vistaAct === 'aviso' ? 'oro' : 'linea'}" data-v="aviso">📣 Aviso a la familia</button><button type="button" class="btn ${vistaAct === 'mios' ? 'oro' : 'linea'}" data-v="mios">Mis reportes</button>${B.tutorDe ? `<button type="button" class="btn ${vistaAct === 'grupo' ? 'oro' : 'linea'}" data-v="grupo">Mi grupo ${B.tutorDe[0]}.° ${B.tutorDe.slice(1)} (tutor)</button>` : ''}</div>`;
 }
-function pintar() { if (vistaAct === 'nuevo') formulario(); else if (vistaAct === 'grupo' && B.tutorDe) miGrupo(); else misReportes(); }
+function pintar() { if (vistaAct === 'nuevo') formulario(); else if (vistaAct === 'aviso') formAviso(); else if (vistaAct === 'grupo' && B.tutorDe) miGrupo(); else misReportes(); }
 function ligarCab() { vista.querySelectorAll('[data-v]').forEach(b => b.addEventListener('click', () => { vistaAct = b.dataset.v; pintar(); scrollTo(0, 0); })); }
 
 let alSel = null;
@@ -141,6 +141,59 @@ function formulario() {
   });
 }
 
+/* ---------- Aviso a la familia (no es reporte): un accidente en clase, un alumno afectado por un compañero… ---------- */
+const TIPOS_AV = { accidente: 'Accidente o salud', afectado: 'Fue afectado(a) por un compañero', informativo: 'Aviso informativo' };
+function formAviso() {
+  const doc_ = !B.cargo || B.cargo === 'Docente', grupos = [...new Set((B.alumnos || []).map(a => a.g))].sort();
+  let sel = null;
+  vista.innerHTML = `${cab()}
+  <form class="tarjeta rp-form" id="a" novalidate>
+    <h2>Aviso a la familia</h2>
+    <p class="ayuda">Úsalo cuando el alumno <b>no cometió una falta</b>: se lastimó, se sintió mal o lo afectó un compañero. No es un reporte: la Subdirección avisa a su familia y queda registrado. Si otro alumno causó el problema, haz además un reporte de ese alumno.</p>
+    <h3 style="border:0;padding-top:0;margin-top:.6rem">1. ¿Qué alumno?</h3>
+    <div class="rp-nums"><div class="campo"><label for="a-g">Grupo</label><select id="a-g"><option value="">Todos</option>${grupos.map(g => `<option value="${g}">${g[0]}.° ${g.slice(1)}</option>`).join('')}</select></div>
+      <div class="campo"><label for="a-q">Busca por nombre o apellido</label><input id="a-q" type="search" autocomplete="off" placeholder="Escribe al menos dos letras"></div></div>
+    <div id="a-res" class="rp-materias"></div><div id="a-sel"></div>
+    <h3>2. ¿Qué tipo de aviso?</h3>
+    <fieldset class="rp-preg"><div class="rp-ops">${Object.entries(TIPOS_AV).map(([k, v], i) => `<button type="button" class="rp-op" data-ta="${k}" aria-pressed="${i === 0}">${v}</button>`).join('')}</div></fieldset>
+    <h3>3. ¿Cuándo y dónde?</h3>
+    <div class="rp-nums"><div class="campo"><label for="a-f">Fecha</label><input id="a-f" type="date" value="${hoyISO()}"></div><div class="campo"><label for="a-h">Hora</label><input id="a-h" type="time" value="${horaAhora()}"></div>
+      <div class="campo"><label for="a-m">${doc_ ? 'Clase o lugar' : 'Lugar'}</label><input id="a-m" list="a-ms" value="${esc(doc_ ? (B.materias || [])[0] || '' : '')}"><datalist id="a-ms">${[...(B.materias || []), 'Receso', 'Entrada', 'Salida', 'Pasillo', 'Baños', 'Cancha'].map(m => `<option>${esc(m)}</option>`).join('')}</datalist></div></div>
+    <h3>4. ¿Qué pasó y qué se hizo?</h3>
+    <div class="campo"><label for="a-que">Lo que pasó</label><textarea id="a-que" rows="4" maxlength="1500"></textarea>
+      <p class="rp-ej">💡 Ejemplo: Durante la clase, al recoger el material, se cortó la palma de la mano izquierda con la orilla de una banca. <b>No escribas el nombre de otros alumnos</b>: a la familia se le dice «un compañero».</p></div>
+    <div class="campo"><label for="a-hizo">Lo que se hizo</label><textarea id="a-hizo" rows="3" maxlength="1000"></textarea>
+      <p class="rp-ej">💡 Ejemplo: Se le lavó la herida con agua y se le puso una gasa. Está tranquilo y se quedó en clase.</p></div>
+    <p id="a-err" class="error" role="alert"></p>
+    <div class="fila-btn"><button type="submit" class="btn oro" id="a-ok">Enviar aviso a la Subdirección</button></div>
+  </form>`;
+  ligarCab();
+  const f = $('#a');
+  const pintarSel = () => { $('#a-sel').innerHTML = sel ? `<div class="aviso-dir" style="margin:.4rem 0"><b>${esc(sel.n)}</b> · ${sel.g[0]}.° ${sel.g.slice(1)} <button type="button" class="btn-texto" id="a-otro" style="color:var(--corteza)">cambiar</button></div>` : '';
+    $('#a-otro')?.addEventListener('click', () => { sel = null; pintarSel(); $('#a-q').focus(); }); };
+  const buscar = () => { const q = normal($('#a-q').value), g = $('#a-g').value;
+    const r = q.length < 2 && !g ? [] : (B.alumnos || []).filter(a => (!g || a.g === g) && (q.length < 2 || normal(a.n).includes(q))).slice(0, q.length < 2 ? 60 : 10);
+    $('#a-res').innerHTML = r.map(a => `<button type="button" class="rp-mat" data-c="${esc(a.c)}"><b>${esc(a.n)}</b><span>${a.g[0]}.° ${a.g.slice(1)}</span></button>`).join('') || (q.length >= 2 ? '<p class="ayuda">Ningún alumno coincide. Revisa el grupo.</p>' : '');
+    $('#a-res').querySelectorAll('[data-c]').forEach(b => b.addEventListener('click', () => { sel = B.alumnos.find(a => a.c === b.dataset.c); $('#a-res').innerHTML = ''; $('#a-q').value = ''; pintarSel(); })); };
+  $('#a-q').addEventListener('input', buscar); $('#a-g').addEventListener('change', buscar);
+  f.querySelectorAll('[data-ta]').forEach(b => b.addEventListener('click', () => f.querySelectorAll('[data-ta]').forEach(x => x.setAttribute('aria-pressed', x === b))));
+  f.addEventListener('input', () => { $('#a-err').textContent = ''; });
+  f.addEventListener('submit', async e => {
+    e.preventDefault(); const err = $('#a-err'), que = $('#a-que').value.trim();
+    if (!sel) { err.textContent = 'Elige al alumno.'; return; }
+    if (!$('#a-f').value) { err.textContent = 'Falta la fecha.'; return; }
+    if (que.length < 10) { err.textContent = 'Describe lo que pasó.'; return; }
+    const b = $('#a-ok'); b.disabled = true; b.textContent = 'Enviando…';
+    const tipo = f.querySelector('[data-ta][aria-pressed="true"]')?.dataset.ta || 'accidente';
+    const av = { token, origen: 'maestro', clase: 'aviso', tipoAviso: tipo, maestro: B.maestro, reporta: B.maestro, cargoReporta: B.cargo || 'Docente', curp: sel.c, alumno: sel.n, grado: +sel.g[0], grupo: sel.g.slice(1),
+      fecha: $('#a-f').value, hora: $('#a-h').value, asignatura: $('#a-m').value.trim(), que: que.slice(0, 1500), hizo: $('#a-hizo').value.trim().slice(0, 1000), estado: 'pendiente', seg: [], creadoISO: new Date().toISOString() };
+    try { await addDoc(collection(db, 'buzon', token, 'inc'), av);
+      vista.innerHTML = `${cab()}<div class="tarjeta rp-msj"><h2>✓ Aviso enviado</h2><p>Ya le llegó a la Subdirección, que avisará a la familia. Lo puedes ver en «Mis reportes».</p>
+        <div class="fila-btn"><button type="button" class="btn oro" data-v="aviso">Hacer otro aviso</button><button type="button" class="btn linea" data-v="nuevo">Hacer un reporte</button></div></div>`; ligarCab(); scrollTo(0, 0);
+    } catch (x) { console.error(x); b.disabled = false; b.textContent = 'Enviar aviso a la Subdirección'; err.textContent = 'No se pudo enviar. Revisa tu conexión e inténtalo de nuevo.'; }
+  });
+}
+
 /* ---------- Descargar / imprimir reportes (para la bitácora del maestro) ----------
    Misma portada que el Reporte general: escudo, nombre de la escuela, C.C.T. y ciclo; al final, el nombre de quien descarga.
    En el celular se abre «Imprimir»: ahí se elige «Guardar como PDF» para descargarlo. */
@@ -192,6 +245,7 @@ async function misReportes() {
     L = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.creadoISO || '').localeCompare(a.creadoISO || '')); MS = s2.docs.map(d => d.data()); }
   catch (e) { console.error(e); vista.innerHTML = `${cab()}<div class="tarjeta"><p>No se pudieron cargar tus reportes. Revisa tu conexión.</p></div>`; ligarCab(); return; }
   const anot = a => `${a.fecha ? fLarga(a.fecha) + ': ' : ''}${a.que || 'Atención'}${a.autor ? `. Escribió: ${a.autor}${a.rol ? `, ${a.rol}` : ''}` : a.quien ? ` (${a.quien})` : ''}`;
+  const AV = L.filter(i => i.clase === 'aviso'); L = L.filter(i => i.clase !== 'aviso');
   // Lo que escribió el propio maestro sí lo ve aunque el reporte sea confidencial.
   const visibles = i => (i.seg || []).filter(a => a.que && (a.token === token || (!i.confidencial && a.docentes !== false)));
   const misSeg = id => MS.filter(x => x.inc === id);
@@ -213,7 +267,10 @@ async function misReportes() {
       ${i.cita && !i.cita.resultado ? `<div class="fila-btn" style="margin-top:.4rem"><button type="button" class="btn oro chico" data-res="${i.id}">Anotar cómo fue la cita</button></div>` : ''}
       ${i.cita && i.cita.resultado === 'noasistio' ? `<div class="fila-btn" style="margin-top:.4rem"><button type="button" class="btn linea chico" data-res="${i.id}">Nueva cita</button></div>` : ''}
       <div class="fila-btn" style="margin-top:.4rem"><button type="button" class="btn linea chico" data-desc1="${i.id}">⬇️ Descargar este reporte</button></div>
-    </div>`).join('') : '<p class="ayuda">Todavía no has enviado reportes con este link.</p>'}</div>`;
+    </div>`).join('') : '<p class="ayuda">Todavía no has enviado reportes con este link.</p>'}</div>
+    ${AV.length ? `<div class="tarjeta"><h2>Mis avisos a familias (${AV.length})</h2><p class="ayuda">No son reportes: el alumno no cometió falta.</p>${AV.map(i => `<div class="rep-fila" style="display:block"><b>${esc(i.alumno)}</b> <small>· ${i.grado}.° ${esc(i.grupo)} · ${fLarga(i.fecha)} · ${esc(TIPOS_AV[i.tipoAviso] || 'Aviso')}</small>
+      <p style="margin:.3rem 0">${esc(i.que || '')}</p>${i.hizo ? `<small style="display:block">Lo que se hizo: ${esc(i.hizo)}</small>` : ''}
+      <small style="display:block">${i.avisoFam ? `📲 La escuela avisó a la familia el ${fLarga(fLoc(i.avisoFam))}.` : '⏳ La Subdirección todavía no avisa a la familia.'}${i.respuesta ? `<br>📩 La familia respondió: ${esc(i.respuesta)}` : ''}</small></div>`).join('')}</div>` : ''}`;
   ligarCab();
   vista.querySelectorAll('[data-res]').forEach(b => b.addEventListener('click', () => resultado(L.find(i => i.id === b.dataset.res))));
   vista.querySelectorAll('[data-hice]').forEach(b => b.addEventListener('click', () => formHice(L.find(i => i.id === b.dataset.hice), b, () => misReportes())));
