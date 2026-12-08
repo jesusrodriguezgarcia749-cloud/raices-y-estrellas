@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#16213f">
+<link rel="manifest" href="reportar.webmanifest">
+<link rel="apple-touch-icon" href="icono-192.png">
+<meta name="apple-mobile-web-app-title" content="Reportar EST 17">
 <title>Reportar incidencia | EST 17 Vespertino</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%93%8B%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -14,13 +17,22 @@
 <body>
 <header class="cab">
   <span class="marca">EST 17 · Reportar incidencia</span>
+  <button id="btnInstalar" class="btn oro chico" type="button" hidden>Instalar en mi teléfono</button>
 </header>
 <main id="vista" class="vista rp-vista">
   <div class="cargando" role="status">Cargando…</div>
 </main>
 <div id="impresion" class="impresion" aria-hidden="true"></div>
 <div id="aviso" class="aviso" role="status" aria-live="polite" hidden></div>
-<script type="module" src="reportar.js?v=2026120703"></script>
+<script type="module" src="reportar.js?v=2026120801"></script>
+<script>
+/* Instalar el link como app: el manifiesto no fija start_url, así que el ícono abre este mismo link con la clave del maestro. */
+let pedirInstalar = null;
+const bi = document.getElementById('btnInstalar');
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); pedirInstalar = e; bi.hidden = false; });
+bi.addEventListener('click', async () => { if (!pedirInstalar) return; pedirInstalar.prompt(); await pedirInstalar.userChoice.catch(() => {}); pedirInstalar = null; bi.hidden = true; });
+addEventListener('appinstalled', () => { bi.hidden = true; });
+</script>
 <script>if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));</script>
 </body>
 </html>

@@ -31,7 +31,11 @@ const GRAV = { leve: 'Leve', moderada: 'Moderada', grave: 'Grave' };
 const EST = { pendiente: 'Pendiente', seguimiento: 'En seguimiento', atendido: 'Atendido' };
 const RES = { asistio: 'Asistió', noasistio: 'No asistió', reprogramada: 'Se reprogramó' };
 
-const token = new URLSearchParams(location.search).get('t') || '';
+const token = (() => {   // la clave viene en el link; se guarda por si la app instalada se abre sin ella
+  const t = new URLSearchParams(location.search).get('t') || '';
+  try { if (t) localStorage.setItem('rye_clave_reportar', t); else return localStorage.getItem('rye_clave_reportar') || ''; } catch { /* */ }
+  return t;
+})();
 let B = null;          // datos del link: maestro, materias, alumnos
 let vistaAct = 'nuevo';
 const BORR = `rye_buzon_${token}`;
