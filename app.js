@@ -1712,11 +1712,20 @@ function venceTxt(lim) {
   const f = fam < hoy ? '' : fam === hoy ? ' y la familia se presenta hoy' : fam === sumarDias(hoy, 1) ? ` y la familia se presenta mañana, ${diaNom(fam)}` : ` y la familia se presenta el ${diaNom(fam)}`;
   return v + f + '.';
 }
+// Agrupa lo pendiente por alumno: un solo link por alumno, con todas las asignaturas que le faltan a ese maestro.
+function porAlumnoRep(items) {
+  const M = new Map(); items.forEach(({ r, m }) => { if (!M.has(r.id)) M.set(r.id, { r, mats: [] }); M.get(r.id).mats.push(m.materia); });
+  return [...M.values()];
+}
+const listaY = L => L.length < 2 ? (L[0] || '') : `${L.slice(0, -1).join(', ')} y ${L[L.length - 1]}`;
 function textoRecordatorio(docente, items) {
-  const r0 = items[0].r, al = r => `*${r.alumno.nombre}*, de ${r.alumno.grado}.° ${r.alumno.grupo}`;
+  const al = r => `*${r.alumno.nombre}*, de ${r.alumno.grado}.° ${r.alumno.grupo}`;
   const firma = `\n\nGracias.\n${estado.config?.subdirector || 'Subdirección'}`;
-  if (items.length === 1) return `Estimado(a) maestro(a) ${docente}: le solicito por favor el reporte general del alumno(a) ${al(r0)}, en su asignatura de ${items[0].m.materia}. ${venceTxt(r0.limite)} Toma unos dos minutos:\n${urlReporte(r0.id)}${firma}`;
-  return `Estimado(a) maestro(a) ${docente}: le solicito por favor el reporte general de estos ${items.length} alumnos. Cada link abre el reporte; toma unos dos minutos por alumno.\n\n${items.map(({ r, m }) => `• ${al(r)} (${m.materia}). ${venceTxt(r.limite)}\n${urlReporte(r.id)}`).join('\n\n')}${firma}`;
+  const G = porAlumnoRep(items), varias = G.some(g => g.mats.length > 1);
+  const como = varias ? 'Es un solo link por alumno: al abrirlo aparecen sus asignaturas; toque cada una, llénela y envíela, y luego siga con la siguiente. Le marcará «Ya enviado» en las que termine. Toma unos dos minutos por asignatura.' : 'Toma unos dos minutos.';
+  const mats = g => g.mats.length > 1 ? `sus ${g.mats.length} asignaturas: ${listaY(g.mats)}` : `su asignatura de ${g.mats[0]}`;
+  if (G.length === 1) return `Estimado(a) maestro(a) ${docente}: le solicito por favor el reporte general del alumno(a) ${al(G[0].r)}, en ${mats(G[0])}. ${venceTxt(G[0].r.limite)} ${como}\n${urlReporte(G[0].r.id)}${firma}`;
+  return `Estimado(a) maestro(a) ${docente}: le solicito por favor el reporte general de estos ${G.length} alumnos (${items.length} reportes en total). ${como}\n\n${G.map(g => `• ${al(g.r)}: ${g.mats.length > 1 ? `le faltan sus ${g.mats.length} asignaturas (${listaY(g.mats)})` : `le falta ${g.mats[0]}`}. ${venceTxt(g.r.limite)}\n${urlReporte(g.r.id)}`).join('\n\n')}${firma}`;
 }
 const recordadoTxt = (r, m) => { const t = (r.recordados || {})[m.id]; return t ? `recordado ${fLoc(t) === hoyISO() ? 'hoy' : fTab(fLoc(t))}` : ''; };
 async function recordarMaestro(docente, items) {
@@ -1743,7 +1752,7 @@ function pendientesReportes() {
   const lim = [...new Set(A.map(r => r.limite).filter(Boolean))].sort();
   const msj = `*Reporte general del alumno · pendientes*\n` + (lim.length ? `Fecha de entrega: ${lim.map(fCorta).join(', ')}.\n` : '') +
     `Compañeros, les comparto los reportes que aún faltan por llenar. Cada link abre el reporte del alumno; elijan su asignatura y llénenlo desde el celular. ¡Gracias!\n\n` +
-    pend.map(([d, v]) => `*${d}*\n` + v.faltan.map(({ r, m }) => `• ${alum(r)} · ${m.materia}\n  ${urlReporte(r.id)}`).join('\n')).join('\n\n') +
+    pend.map(([d, v]) => `*${d}*\n` + porAlumnoRep(v.faltan).map(g => `• ${alum(g.r)} · ${listaY(g.mats)}\n  ${urlReporte(g.r.id)}`).join('\n')).join('\n\n') +
     (listos.length ? `\n\nYa entregaron todo: ${listos.map(([d]) => d).join('; ')}. ¡Gracias!` : '');
   const conDoc = r => r.materias.filter(m => !/sin docente/i.test(m.docente || ''));
   const tablaAlumnos = A.map(r => { const ok = conDoc(r).filter(m => hecho(r, m)), no = conDoc(r).filter(m => !hecho(r, m));
@@ -1753,7 +1762,7 @@ function pendientesReportes() {
       <div style="font-size:.8rem;word-break:break-all;opacity:.75">${esc(urlReporte(r.id))}</div></div>`; }).join('');
   const ultRec = v => v.faltan.map(({ r, m }) => (r.recordados || {})[m.id] || '').sort().pop();
   const tablaM = conBtn => pend.map(([d, v], k) => `<div class="rep-fila" style="display:block"><b>${esc(d)}</b> <small>· le faltan ${v.faltan.length}${v.listos ? `, ya entregó ${v.listos}` : ''}</small>${conBtn ? ` <span class="fila-btn" style="display:inline-flex;margin:0 0 0 .3rem">${btnRecordar(k, `Recordarle${v.faltan.length > 1 ? ` sus ${v.faltan.length}` : ''}`, ultRec(v) ? `recordado ${fLoc(ultRec(v)) === hoy ? 'hoy' : fTab(fLoc(ultRec(v)))}` : '')}</span>` : ''}
-      <ul style="margin:.3rem 0 0 1.1rem;font-size:.92rem">${v.faltan.map(({ r, m }) => `<li>${esc(alum(r))} · ${esc(m.materia)} <span style="word-break:break-all;opacity:.75;font-size:.8rem">${esc(urlReporte(r.id))}</span></li>`).join('')}</ul></div>`).join('')
+      <ul style="margin:.3rem 0 0 1.1rem;font-size:.92rem">${porAlumnoRep(v.faltan).map(g => `<li>${esc(alum(g.r))} · ${esc(listaY(g.mats))}${g.mats.length > 1 ? ` <small>(${g.mats.length} asignaturas, un solo link)</small>` : ''} <span style="word-break:break-all;opacity:.75;font-size:.8rem">${esc(urlReporte(g.r.id))}</span></li>`).join('')}</ul></div>`).join('')
     + (listos.length ? `<p class="ayuda" style="margin-top:.6rem">✓ Ya entregaron todos sus reportes: ${esc(listos.map(([d]) => d).join('; '))}</p>` : '');
   const tablaMaestros = tablaM(false);
   const p = $('#panel');
