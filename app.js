@@ -2689,6 +2689,8 @@ function tabDatos() {
       <div class="campo"><label for="fi-cdir">Cargo</label><input id="fi-cdir" value="${esc(estado.config.cargoDirector || 'Director')}"></div>
       <div class="campo"><label for="fi-sub">Nombre del subdirector</label><input id="fi-sub" value="${esc(estado.config.subdirector || 'Jesús Rodríguez García')}"></div>
       <div class="campo"><label for="fi-csub">Cargo</label><input id="fi-csub" value="${esc(estado.config.cargoSubdirector || 'Subdirector del Turno Vespertino')}"></div>
+      <div class="campo"><label for="fi-dom">Domicilio de la escuela (para la minuta y oficios)</label><input id="fi-dom" value="${esc(estado.config.domicilio || '')}" placeholder="Calle, número, colonia, C.P., San Francisco de Campeche, Campeche"></div>
+      <div class="campo"><label for="fi-tel">Teléfono de la escuela</label><input id="fi-tel" value="${esc(estado.config.telEscuela || '')}" inputmode="tel"></div>
       <button class="btn chico" type="submit">Guardar firmas</button>
     </form>
   </div>
@@ -2737,7 +2739,7 @@ function tabDatos() {
     await guardarOmitidas([...omitidas()].filter(x => x !== b.dataset.omQuitar)); bitacora('lectura reactivada', b.dataset.omQuitar); aviso('La lectura vuelve a contar.'); }));
   $('#f-firmas').addEventListener('submit', async e => {
     e.preventDefault();
-    const datos = { director: limpiarNombre($('#fi-dir').value), cargoDirector: limpiarNombre($('#fi-cdir').value), subdirector: limpiarNombre($('#fi-sub').value), cargoSubdirector: limpiarNombre($('#fi-csub').value) };
+    const datos = { director: limpiarNombre($('#fi-dir').value), cargoDirector: limpiarNombre($('#fi-cdir').value), subdirector: limpiarNombre($('#fi-sub').value), cargoSubdirector: limpiarNombre($('#fi-csub').value), domicilio: $('#fi-dom').value.trim().replace(/\s+/g, ' '), telEscuela: $('#fi-tel').value.trim() };
     await setDoc(doc(db, 'config', 'escuela'), datos, { merge: true }); Object.assign(estado.config, datos); aviso('Firmas guardadas.');
   });
   $('#b-claves').addEventListener('click', () => $('#archivo-claves').click());
@@ -4946,19 +4948,39 @@ function textoMinuta(i) {
     sec('El alumno se compromete a', mi.acAlumno) + sec('La familia se compromete a', mi.acFamilia) + sec('La escuela se compromete a', mi.acEscuela) +
     (mi.revision ? `\n\nRevisaremos estos acuerdos el ${fechaLarga(fISO(mi.revision))}.` : '') + `\n\nGracias por su asistencia y su apoyo.\n${estado.config?.subdirector || 'Subdirección'}`;
 }
+// Membrete oficial para documentos que firma la familia (minuta): escudo, datos de la escuela, domicilio y folio.
+function membreteOficial(folio) {
+  const f = estado.config || {};
+  return `<div style="display:grid;grid-template-columns:64pt 1fr 64pt;align-items:center;gap:10pt;border-bottom:2.5pt double #1D2A44;padding-bottom:7pt;margin-bottom:10pt">
+    <img src="logo-escuela.jpg" alt="" style="width:62pt">
+    <div style="text-align:center;line-height:1.3"><div style="font-size:8pt;letter-spacing:.06em">SECRETARÍA DE EDUCACIÓN DEL ESTADO DE CAMPECHE</div>
+      <div style="font-size:14pt;font-weight:800;letter-spacing:.02em">ESCUELA SECUNDARIA TÉCNICA N.° 17</div>
+      <div style="font-size:9pt">Turno Vespertino · C.C.T. 04DST0017E · Zona Escolar 05</div>
+      <div style="font-size:8pt">${esc(f.domicilio || 'San Francisco de Campeche, Campeche')}${f.telEscuela ? ` · Tel. ${esc(f.telEscuela)}` : ''}</div></div>
+    <div style="text-align:right;font-size:7.5pt;line-height:1.35">Ciclo escolar<br><b>${CICLO}</b>${folio ? `<br>Folio<br><b>${esc(folio)}</b>` : ''}</div></div>`;
+}
 function imprimirMinuta(i) {
-  const mi = i.cita.minuta, g = grpInc(i), lista = (q, L) => L?.length ? `<h3 style="margin:10pt 0 4pt">${q}</h3><ol style="margin:0 0 0 16pt">${L.map(x => `<li style="margin:2pt 0">${esc(x)}</li>`).join('')}</ol>` : '';
-  const quienRep = i.reporta && !/subdirec/i.test(i.cargoReporta || '') ? `<div>${esc(i.reporta)}<br><small>${esc(i.cargoReporta || 'Quien reportó')}</small></div>` : '';
-  imprimir(`<section class="hoja-imp rg">${cabEscuela()}<h1>Minuta de acuerdos</h1>
-    <p><b>Alumno(a):</b> ${esc(titulo(nomInc(i)))} · ${g[0]}.° ${esc(g.slice(1))} · Tutor(a): ${esc(TUTORES[g] || '—')}</p>
-    <p><b>Fecha:</b> ${fechaLarga(fISO(mi.fecha))}${mi.hora ? `, ${hora12(mi.hora)}` : ''} · <b>Lugar:</b> instalaciones de la escuela</p>
-    <p><b>Asistieron:</b> ${esc(mi.familia)}${mi.alumno ? ', el alumno(a)' : ''} y, por la escuela, ${esc(mi.presentes)}.</p>
-    <p><b>Motivo de la reunión:</b> ${esc(i.cita.motivo || '')}${i.cita.motivo ? '. ' : ''}${esConf(i) ? 'Reporte confidencial.' : esc(i.hechos || '')}</p>
-    ${lista('El alumno(a) se compromete a:', mi.acAlumno)}${lista('La familia se compromete a:', mi.acFamilia)}${lista('La escuela se compromete a:', mi.acEscuela)}
-    ${mi.revision ? `<p style="margin-top:10pt"><b>Fecha de revisión de los acuerdos:</b> ${fechaLarga(fISO(mi.revision))}.</p>` : ''}
-    <p style="margin-top:10pt">Leída la presente minuta, firman de conformidad los que en ella intervinieron.</p>
-    <div class="rg-firmas" style="grid-template-columns:repeat(2,1fr);row-gap:34pt;margin-top:34pt"><div>${esc(mi.familia)}<br><small>Padre, madre o tutor</small></div>${mi.alumno ? `<div>${esc(titulo(nomInc(i)))}<br><small>Alumno(a)</small></div>` : ''}${quienRep}<div>${esc(estado.config?.subdirector || '')}<br><small>Subdirector</small></div></div>
-    <p style="font-size:8pt;margin-top:10pt">Impreso el ${fechaLarga(new Date())}.</p></section>`);
+  const mi = i.cita.minuta, g = grpInc(i), f = estado.config || {};
+  const lista = (q, L) => L?.length ? `<div style="margin:9pt 0 0;break-inside:avoid"><div style="font-weight:700;font-size:10.5pt;border-bottom:.6pt solid #888;padding-bottom:2pt;margin-bottom:4pt">${q}</div><ol style="margin:0 0 0 16pt;padding:0">${L.map(x => `<li style="margin:3pt 0;text-align:justify">${esc(x)}</li>`).join('')}</ol></div>` : '';
+  const fila = (k, v) => `<tr><td style="width:24%;padding:3pt 6pt;background:#EEF1F6;font-weight:700;border:.6pt solid #9AA3B5;vertical-align:top">${k}</td><td style="padding:3pt 6pt;border:.6pt solid #9AA3B5;text-align:justify">${v}</td></tr>`;
+  const firma = (nom, cargo) => `<div style="text-align:center;font-size:8.5pt"><div style="border-top:.8pt solid #000;margin:0 6pt;padding-top:3pt;font-weight:700">${esc(nom || '')}</div><div>${cargo}</div></div>`;
+  const quienRep = i.reporta && !/subdirec/i.test(i.cargoReporta || '') ? firma(i.reporta, esc(i.cargoReporta || 'Quien reportó')) : '';
+  const folio = `MIN-${mi.fecha.replace(/-/g, '')}-${String(i.id).slice(-4).toUpperCase()}`;
+  const firmas = [firma(mi.familia, 'Padre, madre o tutor'), mi.alumno ? firma(titulo(nomInc(i)), 'Alumno(a)') : '', quienRep, firma(f.subdirector || 'Jesús Rodríguez García', esc(f.cargoSubdirector || 'Subdirector del Turno Vespertino'))].filter(Boolean);
+  imprimir(`<section class="hoja-imp rg" style="font-size:10pt">${membreteOficial(folio)}
+    <h1 style="text-align:center;font-size:15pt;letter-spacing:.08em;margin:4pt 0 2pt">MINUTA DE ACUERDOS</h1>
+    <p style="text-align:center;margin:0 0 9pt;font-size:9pt">Reunión con la familia para el seguimiento de un reporte</p>
+    <p style="text-align:justify;margin:0 0 8pt">En San Francisco de Campeche, Campeche, siendo las ${mi.hora ? hora12(mi.hora) : '____'} del ${fechaLarga(fISO(mi.fecha))}, en las instalaciones de la Escuela Secundaria Técnica N.° 17, Turno Vespertino, se reunieron las personas que al calce firman, para dialogar sobre la situación del alumno(a) que se indica y establecer los siguientes acuerdos.</p>
+    <table style="width:100%;border-collapse:collapse;font-size:9.5pt;margin-bottom:4pt">
+      ${fila('Alumno(a)', `${esc(titulo(nomInc(i)))} · ${g[0]}.° ${esc(g.slice(1))}`)}${fila('Tutor(a) de grupo', esc(TUTORES[g] || '—'))}
+      ${fila('Asistieron', `${esc(mi.familia)}${mi.alumno ? '; el alumno(a)' : ''}; por la escuela: ${esc(mi.presentes)}`)}
+      ${fila('Motivo', `${i.cita.motivo ? esc(i.cita.motivo) + '. ' : ''}${esConf(i) ? 'Reporte confidencial.' : esc(i.hechos || '')}`)}</table>
+    ${lista('El alumno(a) se compromete a:', mi.acAlumno)}${lista('La madre, padre o tutor se compromete a:', mi.acFamilia)}${lista('La escuela se compromete a:', mi.acEscuela)}
+    ${mi.revision ? `<p style="margin:10pt 0 0"><b>Fecha de revisión de los acuerdos:</b> ${fechaLarga(fISO(mi.revision))}.</p>` : ''}
+    <p style="margin:10pt 0 0;text-align:justify">No habiendo otro asunto que tratar, se da por concluida la reunión. Leída la presente minuta, firman de conformidad quienes en ella intervinieron, quedando una copia en el expediente del alumno(a).</p>
+    <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:40pt 24pt;margin-top:40pt;break-inside:avoid">${firmas.join('')}</div>
+    <div style="display:grid;grid-template-columns:1fr;margin:40pt auto 0;width:55%;break-inside:avoid">${firma(f.director || 'Aurelio May Euan', `Vo. Bo. ${esc(f.cargoDirector || 'Director')}`)}</div>
+    <p style="font-size:7pt;margin-top:12pt;color:#555;text-align:center">Documento generado por la plataforma de Convivencia y Familias · Impreso el ${fechaLarga(new Date())}.</p></section>`);
 }
 async function opcionesMinuta(i, alVolver) {
   if (!contA.mapa) { try { await cargarContactos(); } catch { contA.mapa = {}; } }
