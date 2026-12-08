@@ -4949,21 +4949,21 @@ function textoMinuta(i) {
     (mi.revision ? `\n\nRevisaremos estos acuerdos el ${fechaLarga(fISO(mi.revision))}.` : '') + `\n\nGracias por su asistencia y su apoyo.\n${estado.config?.subdirector || 'Subdirección'}`;
 }
 // Membrete oficial para documentos que firma la familia (minuta): escudo, datos de la escuela, domicilio y folio.
-function membreteOficial(folio) {
+function membreteOficial(folio, logo = 'logo-escuela.jpg') {
   const f = estado.config || {};
-  return `<div style="display:grid;grid-template-columns:64pt 1fr 64pt;align-items:center;gap:10pt;border-bottom:2.5pt double #1D2A44;padding-bottom:7pt;margin-bottom:10pt">
-    <img src="logo-escuela.jpg" alt="" style="width:62pt">
-    <div style="text-align:center;line-height:1.3"><div style="font-size:8pt;letter-spacing:.06em">SECRETARÍA DE EDUCACIÓN DEL ESTADO DE CAMPECHE</div>
-      <div style="font-size:14pt;font-weight:800;letter-spacing:.02em">ESCUELA SECUNDARIA TÉCNICA N.° 17</div>
+  return `<table style="width:100%;border-collapse:collapse;border-bottom:2.5pt double #1D2A44;margin-bottom:10pt"><tr>
+    <td width="80" style="width:70pt;border:none;padding:0 0 6pt;vertical-align:middle"><img src="${logo}" alt="" width="69" height="80" style="width:60pt;height:70pt"></td>
+    <td style="border:none;padding:0 0 6pt;text-align:center;line-height:1.3;vertical-align:middle;font-family:Arial,Helvetica,sans-serif"><div style="font-size:8pt;letter-spacing:.06em">SECRETARÍA DE EDUCACIÓN DEL ESTADO DE CAMPECHE</div>
+      <div style="font-size:14pt;font-weight:bold">ESCUELA SECUNDARIA TÉCNICA N.° 17</div>
       <div style="font-size:9pt">Turno Vespertino · C.C.T. 04DST0017E · Zona Escolar 05</div>
-      <div style="font-size:8pt">${esc(f.domicilio || DOMICILIO_EST17)}, San Francisco de Campeche, Campeche${f.telEscuela ? ` · Tel. ${esc(f.telEscuela)}` : ''}</div></div>
-    <div style="text-align:right;font-size:7.5pt;line-height:1.35">Ciclo escolar<br><b>${CICLO}</b>${folio ? `<br>Folio<br><b>${esc(folio)}</b>` : ''}</div></div>`;
+      <div style="font-size:8pt">${esc(f.domicilio || DOMICILIO_EST17)}, San Francisco de Campeche, Campeche${f.telEscuela ? ` · Tel. ${esc(f.telEscuela)}` : ''}</div></td>
+    <td width="90" style="width:76pt;border:none;padding:0 0 6pt;text-align:right;font-size:7.5pt;line-height:1.35;vertical-align:middle;font-family:Arial,Helvetica,sans-serif">Ciclo escolar<br><b>${CICLO}</b>${folio ? `<br>Folio<br><b>${esc(folio)}</b>` : ''}</td></tr></table>`;
 }
 // Minuta con el formato de la escuela (MINUTA DE ACUERDOS de la Subdirección): Arial justificada, acta con
 // domicilio y autoridades, «Asunto a tratar», «Puntos de acuerdo», fundamento y tabla de firmas.
 const DOMICILIO_EST17 = 'Calle 105 N.° 25 entre Calle Carlos Sansores y Calle 4, Colonia Ampliación Bellavista, C.P. 24020';
 const conTitulo = (n, t = 'Mtro.') => !n ? '' : /^(mtr[oa]|profr?a?|lic|dr[a]?|ing|c)\.?\s/i.test(n) ? n : `${t} ${n}`;
-function imprimirMinuta(i) {
+function htmlMinuta(i, logo) {
   const mi = i.cita.minuta, g = grpInc(i), f = estado.config || {};
   const dir = conTitulo(f.director || 'Aurelio May Euan'), sub = conTitulo(f.subdirector || 'Jesús Rodríguez García');
   // «C.» solo si no trae ya «Sr./Sra.»; «padre, madre y/o Tutor» solo si no dice ya el parentesco entre paréntesis.
@@ -4972,13 +4972,13 @@ function imprimirMinuta(i) {
   const b = t => `<b>${esc(t)}</b>`;
   const punto = (lab, L) => L?.length ? L.map(x => `<li style="margin:0 0 7pt"><b>${lab}:</b> ${esc(x.replace(/\.?$/, '.'))}</li>`).join('') : '';
   const motivo = (i.tipos || []).length ? `la situación de ${i.tipos.join(', ').toLowerCase()}` : 'la conducta';
-  const firma = (nom, cargo) => `<td style="width:50%;padding:46pt 10pt 0;text-align:center;vertical-align:bottom;border:none"><div style="border-top:.8pt solid #000;padding-top:3pt;font-weight:700">${esc(nom)}</div><div>${cargo}</div></td>`;
+  const firma = (nom, cargo) => `<td width="50%" style="width:50%;padding:0 12pt;text-align:center;vertical-align:bottom;border:none"><p style="margin:0;line-height:40pt">&nbsp;</p><p style="margin:0;text-align:center;letter-spacing:0">_________________________________</p><p style="margin:0;font-weight:bold;text-align:center"><b>${esc(nom)}</b></p><p style="margin:0;text-align:center">${cargo}</p></td>`;
   const otros = [mi.alumno ? firma(alumno, 'Alumno(a)') : '', i.reporta && !/subdirec/i.test(i.cargoReporta || '') && !/direc/i.test(i.reporta) ? firma(i.reporta, esc(i.cargoReporta || 'Quien reportó')) : ''].filter(Boolean);
   const filasF = [[firma(dir, 'Director de la Escuela'), firma(sub, 'Subdirector de la Escuela')], [firma(famC, 'Padre, madre y/o Tutor'), otros[0] || '<td style="border:none"></td>'], ...(otros[1] ? [[otros[1], '<td style="border:none"></td>']] : [])];
-  imprimir(`<section class="hoja-imp rg" style="font-family:Arial,Helvetica,sans-serif;font-size:10.5pt;line-height:1.45;text-align:justify">${membreteOficial(`MIN-${mi.fecha.replace(/-/g, '')}-${String(i.id).slice(-4).toUpperCase()}`)}
+  return (`<section class="hoja-imp rg" style="font-family:Arial,Helvetica,sans-serif;font-size:10.5pt;line-height:1.45;text-align:justify">${membreteOficial(`MIN-${mi.fecha.replace(/-/g, '')}-${String(i.id).slice(-4).toUpperCase()}`, logo)}
     <p style="text-align:center;font-weight:700;margin:6pt 0 10pt">MINUTA DE ACUERDOS</p>
     <p>En la Ciudad de San Francisco de Campeche, Campeche; siendo las ${b(`${mi.hora || '____'} horas`)}, del día de hoy ${b(fechaTxt)}, estando reunidos en el domicilio que ocupa la Escuela ${b('Secundaria Técnica N.° 17')} Turno ${b('Vespertino')}, ubicado en ${b(f.domicilio || DOMICILIO_EST17)} de esta ciudad, por parte de la escuela ${b(mi.presentes)}, se hace constar que comparece ante nosotros el(la) ${b(famRol)}${mi.alumno ? `, acompañado(a) del alumno(a)` : ''}. Que el motivo de celebrar la presente Minuta de Acuerdos es relativo a ${b(motivo)}${i.cita.motivo ? `, con el propósito de ${esc(i.cita.motivo.charAt(0).toLowerCase() + i.cita.motivo.slice(1))}` : ''}, del alumno(a) ${b(alumno)} del ${b(gradoTxt)} grado, grupo ${b(g.slice(1))} de este Centro Educativo. Acto seguido se procede a desahogar la reunión en los términos siguientes:</p>
-    <p style="margin:2pt 0 8pt;letter-spacing:-.5pt;overflow:hidden;white-space:nowrap">${'-'.repeat(160)}</p>
+    <p style="margin:2pt 0 8pt;border-bottom:1pt dashed #000;line-height:2pt;font-size:2pt">&nbsp;</p>
     <p style="text-align:center;font-weight:700;margin:0 0 6pt">ASUNTO A TRATAR:</p>
     <p>El alumno(a) ${b(alumno)} del ${b(gradoTxt)} grado, grupo ${b(g.slice(1))}: ${esConf(i) ? 'se trata un asunto de carácter confidencial que obra en el expediente del alumno(a).' : esc((i.hechos || '').replace(/\.?\s*$/, '.'))} La institución, en estricto cumplimiento del ${b('Interés Superior de la Niñez')}, establece los presentes acuerdos de corresponsabilidad con la familia.</p>
     <p style="text-align:center;font-weight:700;margin:12pt 0 6pt">PUNTOS DE ACUERDO:</p>
@@ -4989,17 +4989,31 @@ function imprimirMinuta(i) {
       <li style="margin:0 0 4pt"><b>Marco Local de Convivencia Escolar de Campeche:</b> estableciendo medidas formativas y preventivas para la sana convivencia.</li>
       <li style="margin:0 0 4pt"><b>Nueva Escuela Mexicana (NEM):</b> enfocada en el bienestar socioemocional y la corresponsabilidad de la familia como pilar del aprendizaje.</li></ul>
     <div style="break-inside:avoid"><p style="text-align:center;font-weight:700;margin:16pt 0 0">FIRMAN DE CONFORMIDAD MINUTA DE ACUERDOS</p>
-    <table style="width:100%;border-collapse:collapse;font-size:9.5pt">${filasF.map(r => `<tr>${r.join('')}</tr>`).join('')}</table></div></section>`);
+    <table width="100%" style="width:100%;border-collapse:collapse;font-size:9.5pt">${filasF.map(r => `<tr>${r.join('')}</tr>`).join('')}</table></div></section>`);
+}
+const imprimirMinuta = i => imprimir(htmlMinuta(i));
+// Word editable: documento HTML que Word y WPS abren como .doc (carta, márgenes de 2 cm, Arial).
+function descargarMinutaWord(i) {
+  const logo = new URL('logo-escuela.jpg', location.href).href;
+  const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><title>Minuta de acuerdos</title>
+    <!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View><w:Zoom>100</w:Zoom></w:WordDocument></xml><![endif]-->
+    <style>@page WordSection1{size:8.5in 11in;margin:2cm 2cm 2cm 2cm}div.WordSection1{page:WordSection1}body{font-family:Arial,sans-serif;font-size:10.5pt}p{margin:0 0 6pt}td{font-family:Arial,sans-serif}</style></head>
+    <body><div class="WordSection1">${htmlMinuta(i, logo)}</div></body></html>`;
+  const blob = new Blob(['\ufeff', html], { type: 'application/msword' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = `Minuta de acuerdos - ${titulo(nomInc(i))} - ${i.cita.minuta.fecha}.doc`;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
 }
 async function opcionesMinuta(i, alVolver) {
   if (!contA.mapa) { try { await cargarContactos(); } catch { contA.mapa = {}; } }
   const cont = i.curp ? contA.mapa[i.curp] : null;
   abrirModal('Minuta de acuerdos', `<p>✅ Quedó guardada en el expediente de <b>${esc(titulo(nomInc(i)))}</b>.</p>
-    <div class="fila-btn"><button type="button" class="btn oro" id="mi-imp">🖨️ Imprimir para firmar</button></div>
+    <div class="fila-btn"><button type="button" class="btn oro" id="mi-imp">🖨️ Imprimir para firmar</button><button type="button" class="btn linea" id="mi-doc">📄 Descargar en Word</button></div>
     <p style="margin:.6rem 0 .2rem">Mandarle su copia a la familia:</p>
     <pre style="white-space:pre-wrap;background:#fff;border:1px solid var(--linea);border-radius:10px;padding:.7rem;font:inherit;font-size:.88rem;max-height:14rem;overflow:auto">${esc(textoMinuta(i))}</pre>
     <div class="fila-btn">${btnPrincipal('mi-env', cont, 'la minuta')}</div>${btnsCanal(cont)}`);
   $('#mi-imp').addEventListener('click', () => imprimirMinuta(i));
+  $('#mi-doc').addEventListener('click', () => { descargarMinutaWord(i); aviso('Minuta descargada en Word: ábrela para hacer cambios.'); });
   document.querySelectorAll('#modal-cuerpo [data-canal]').forEach(b => b.addEventListener('click', async () => {
     const canal = b.dataset.canal, txt = textoMinuta(i); await enviarCanal(canal, cont, txt);
     try { await registrarMsg(i.curp, { tipo: 'minuta', canal, txt, inc: [i.id], alumno: titulo(nomInc(i)), g: grpInc(i), resumen: 'Minuta de acuerdos' }); } catch (e) { console.warn(e); }
