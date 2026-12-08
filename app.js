@@ -3177,20 +3177,33 @@ function formAtencion(i, alVolver = null) {
     <label class="check"><input type="checkbox" id="fa-doc" ${esConf(i) ? 'disabled' : 'checked'}> Que los maestros vean esta anotación en el concentrado${esConf(i) ? ' <span class="ayuda">(no aplica: el reporte es confidencial)</span>' : ''}</label>
     <div class="campo"><label for="fa-est">¿Cómo queda el reporte?</label><select id="fa-est">${Object.entries(ESTADOS_INC).map(([k, v]) => `<option value="${k}" ${estInc(i) === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
       <p class="ayuda">«En seguimiento»: ya se atendió, pero falta algo (una cita, revisar un acuerdo). «Atendido»: el caso queda cerrado.</p></div>
+    ${i.cita && !i.cita.resultado ? `<label class="check" style="background:#F1F5FB;padding:.45rem .6rem;border-radius:10px"><input type="checkbox" id="fa-cita" ${estInc(i) === 'atendido' ? 'checked' : ''}> La familia ya vino: dar por atendida la cita del ${fCorta(i.cita.fecha)}${i.cita.fecha > hoyISO() ? ' (se adelantó)' : ''}</label>` : ''}
     <p id="fa-err" class="error" role="alert"></p>
     <div class="fila-btn"><button type="button" class="btn oro" id="fa-ok">Guardar</button></div>`;
     document.querySelectorAll('[data-sx]').forEach(b => b.addEventListener('click', () => { if (confirm('¿Quitar esta anotación?')) { S.splice(+b.dataset.sx, 1); pintar(); } }));
+    $('#fa-est').addEventListener('change', e => { if ($('#fa-cita') && e.target.value === 'atendido') $('#fa-cita').checked = true; });
     $('#fa-ok').addEventListener('click', async e => {
       const que = $('#fa-acc').value.trim(), ent = $('#fa-ent').value.trim(), est = $('#fa-est').value;
       const nueva = que || ent ? { fecha: $('#fa-fecha').value || hoyISO(), quien: $('#fa-quien').value.trim(), que, enterado: ent, docentes: !esConf(i) && $('#fa-doc').checked, autor: estado.config?.subdirector || 'Subdirección', rol: estado.config?.subdirector ? 'Subdirección' : '' } : null;
       const seg = nueva ? [...S, nueva] : S;
       if (est !== 'pendiente' && !seg.length) { $('#fa-err').textContent = 'Escribe qué se hizo antes de marcarlo como atendido o en seguimiento.'; return; }
       const ult = seg[seg.length - 1] || {};
-      e.target.disabled = true;
+      // Si la familia ya vino (aunque la cita fuera otro día), la cita queda como «asistió» con los mismos acuerdos.
+      const extra = {};
+      if ($('#fa-cita')?.checked) { const c = i.cita, f = ult.fecha || hoyISO(), ac = [ult.que, ult.enterado ? `Enterado: ${ult.enterado}` : ''].filter(Boolean).join('. ');
+        extra.cita = { ...c, resultado: 'asistio', acuerdos: ac, hist: [...(c.hist || []), { fecha: f, resultado: 'asistio', acuerdos: ac, cita: c.fecha }] }; }
+      const err = $('#fa-err'); err.textContent = ''; e.target.disabled = true; e.target.textContent = 'Guardando…';
       try {
-        await updateDoc(refInc(i), { estado: est, seg, atendidoPor: ult.quien || '', fechaAtencion: ult.fecha || '', acciones: seg.map(a => a.que).filter(Boolean).join(' / '), enterado: seg.map(a => a.enterado).filter(Boolean).join(' / ') });
+        // Si no hay internet, Firebase se queda esperando: a los 20 segundos se avisa en lugar de dejar el botón trabado.
+        await Promise.race([updateDoc(refInc(i), { estado: est, seg, atendidoPor: ult.quien || '', fechaAtencion: ult.fecha || '', acciones: seg.map(a => a.que).filter(Boolean).join(' / '), enterado: seg.map(a => a.enterado).filter(Boolean).join(' / '), ...extra }),
+          new Promise((_, no) => setTimeout(() => no(Object.assign(new Error('tardó'), { code: 'tardo' })), 20000))]);
         bitacora('seguimiento de incidencia', `${nomInc(i)}: ${ESTADOS_INC[est]}`); cerrarModal(); await trasGuardarInc(alVolver); aviso('Seguimiento guardado.');
-      } catch (er) { cerrarModal(); errorInc(er); }
+      } catch (er) {
+        console.error(er);
+        if (er.code === 'permission-denied') { cerrarModal(); errorInc(er); return; }
+        e.target.disabled = false; e.target.textContent = 'Guardar';
+        err.textContent = er.code === 'tardo' ? 'No se pudo confirmar el guardado: parece que no hay internet. Revisa la conexión y vuelve a tocar «Guardar».' : `No se pudo guardar (${er.code || er.message}). Vuelve a intentarlo; si sigue, mándame una captura.`;
+      }
     });
   };
   abrirModal('Seguimiento', '<div></div>'); pintar();
