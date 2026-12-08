@@ -264,7 +264,8 @@ async function misReportes() {
     ${L.length ? `<div class="fila-btn" style="margin:.2rem 0 .3rem"><input id="mr-q" type="search" placeholder="Buscar alumno" style="flex:1;min-width:180px;min-height:44px;padding:.4rem .7rem;border:1.5px solid #CDBB98;border-radius:10px"><button type="button" class="btn oro" id="mr-desc">⬇️ Descargar (<span id="mr-n">${L.length}</span>)</button></div>${AYUDA_DESC}` : ''}
     ${L.length ? L.map(i => `<div class="rep-fila" style="display:block" data-mr="${i.id}" data-nom="${esc((i.alumno || '').toLowerCase())}">
       <div style="display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap"><span><b>${esc(i.alumno)}</b> <small>· ${i.grado}.° ${esc(i.grupo)} · ${fLarga(i.fecha)}</small></span><span class="envio ${i.estado === 'atendido' ? 'ok' : 'pend'}">${EST[i.estado] || 'Pendiente'}</span></div>
-      <p style="margin:.3rem 0">${esc(i.hechos)}</p>
+      <p style="margin:.3rem 0" id="mt-${i.id}">${esc(i.hechos)}</p>${notaEd(i)}
+      <div class="tg-form" id="me-${i.id}" hidden></div>
       ${i.capturo ? '<small style="display:block;color:#6A5C4C">Lo registró la Subdirección con lo que usted le informó.</small>' : ''}
       ${i.avisoTutor ? `<small style="display:block">👩‍🏫 Se turnó y se avisó al tutor del grupo el ${fLarga(fLoc(i.avisoTutor))}.</small>` : ''}
       ${i.avisoFam ? `<small style="display:block">📲 La escuela informó a la familia por WhatsApp el ${fLarga(fLoc(i.avisoFam))}.</small>` : !i.cita && !i.confidencial ? '<small style="display:block;color:#6A5C4C">⏳ La escuela todavía no informa a la familia.</small>' : ''}
@@ -274,14 +275,17 @@ async function misReportes() {
       ${i.estado !== 'atendido' ? `<div class="fila-btn" style="margin-top:.4rem"><button type="button" class="btn oro chico" data-hice="${i.id}">📝 Registrar lo que hice</button></div><div class="tg-form" id="mh-${i.id}" hidden></div>` : ''}
       ${i.cita && !i.cita.resultado ? `<div class="fila-btn" style="margin-top:.4rem"><button type="button" class="btn oro chico" data-res="${i.id}">Anotar cómo fue la cita</button></div>` : ''}
       ${i.cita && i.cita.resultado === 'noasistio' ? `<div class="fila-btn" style="margin-top:.4rem"><button type="button" class="btn linea chico" data-res="${i.id}">Nueva cita</button></div>` : ''}
-      <div class="fila-btn" style="margin-top:.4rem"><button type="button" class="btn linea chico" data-desc1="${i.id}">⬇️ Descargar este reporte</button></div>
+      <div class="fila-btn" style="margin-top:.4rem">${i.capturo ? '' : `<button type="button" class="btn linea chico" data-ed="${i.id}">✏️ Corregir el texto</button>`}<button type="button" class="btn linea chico" data-desc1="${i.id}">⬇️ Descargar este reporte</button></div>
     </div>`).join('') : '<p class="ayuda">Todavía no has enviado reportes con este link.</p>'}</div>
     ${AV.length ? `<div class="tarjeta"><h2>Mis avisos a familias (${AV.length})</h2><p class="ayuda">No son reportes: el alumno no cometió falta.</p>${AV.map(i => `<div class="rep-fila" style="display:block"><b>${esc(i.alumno)}</b> <small>· ${i.grado}.° ${esc(i.grupo)} · ${fLarga(i.fecha)} · ${esc(TIPOS_AV[i.tipoAviso] || 'Aviso')}</small>
-      <p style="margin:.3rem 0">${esc(i.que || '')}</p>${i.hizo ? `<small style="display:block">Lo que se hizo: ${esc(i.hizo)}</small>` : ''}
-      <small style="display:block">${i.avisoFam ? `📲 La escuela avisó a la familia el ${fLarga(fLoc(i.avisoFam))}.` : '⏳ La Subdirección todavía no avisa a la familia.'}${i.respuesta ? `<br>📩 La familia respondió: ${esc(i.respuesta)}` : ''}</small></div>`).join('')}</div>` : ''}`;
+      <p style="margin:.3rem 0">${esc(i.que || '')}</p>${i.hizo ? `<small style="display:block">Lo que se hizo: ${esc(i.hizo)}</small>` : ''}${notaEd(i)}
+      <div class="tg-form" id="me-${i.id}" hidden></div>
+      <small style="display:block">${i.avisoFam ? `📲 La escuela avisó a la familia el ${fLarga(fLoc(i.avisoFam))}.` : '⏳ La Subdirección todavía no avisa a la familia.'}${i.respuesta ? `<br>📩 La familia respondió: ${esc(i.respuesta)}` : ''}</small>
+      <div class="fila-btn" style="margin-top:.4rem"><button type="button" class="btn linea chico" data-ed="${i.id}">✏️ Corregir el texto</button></div></div>`).join('')}</div>` : ''}`;
   ligarCab();
   vista.querySelectorAll('[data-res]').forEach(b => b.addEventListener('click', () => resultado(L.find(i => i.id === b.dataset.res))));
   vista.querySelectorAll('[data-hice]').forEach(b => b.addEventListener('click', () => formHice(L.find(i => i.id === b.dataset.hice), b, () => misReportes())));
+  vista.querySelectorAll('[data-ed]').forEach(b => b.addEventListener('click', () => formCorregir([...L, ...AV].find(i => i.id === b.dataset.ed), b)));
   const sinAc = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const visiblesL = () => { const q = sinAc($('#mr-q')?.value.trim() || ''); return L.filter(i => !q || sinAc(i.alumno || '').includes(q)); };
   $('#mr-q')?.addEventListener('input', () => { const V = new Set(visiblesL().map(i => i.id)); vista.querySelectorAll('[data-mr]').forEach(d => { d.hidden = !V.has(d.dataset.mr); }); $('#mr-n').textContent = V.size; });
@@ -320,6 +324,42 @@ function resultado(i) {
 // ---------------------------------------------------------------- «Registrar lo que hice» del maestro
 // Lo que hizo con el alumno o con la familia; le llega a la Subdirección y queda en el expediente con su nombre.
 const ACC_DOC = ['Hablé con el alumno', 'Hablé con la familia', 'Cité a la familia', 'Acordamos un compromiso', 'Lo canalicé a orientación o a trabajo social', 'Ya mejoró', 'Sigue igual'];
+// Corregir el texto de un reporte o aviso ya enviado. No se borra lo anterior: queda en «editado»
+// como evidencia, y la Subdirección ve que se corrigió y puede consultar el texto original.
+function notaEd(i) {
+  const E = i.editado || []; if (!E.length) return '';
+  const u = E[E.length - 1];
+  return `<small style="display:block;color:#6A5C4C">✏️ Corregiste el texto el ${fLarga(fLoc(u.t))}${E.length > 1 ? ` (${E.length} correcciones)` : ''}. La Subdirección conserva el texto original.</small>`;
+}
+function formCorregir(i, b) {
+  const box = document.getElementById('me-' + i.id); if (!box) return;
+  const av = i.clase === 'aviso';
+  box.hidden = false; b.hidden = true;
+  const ya = i.avisoFam || (i.cita && i.cita.enviado);
+  box.innerHTML = `${ya ? `<p class="ayuda" style="background:#FBF3E4;padding:.5rem .7rem;border-radius:10px">⚠️ La escuela ya le envió a la familia el mensaje con el texto anterior. Tu corrección le llega a la Subdirección, que decide si le manda la aclaración a la familia.</p>` : ''}
+    <div class="campo"><label>${av ? 'Lo que pasó' : 'Lo que pasó (corrígelo o complétalo)'}</label><textarea data-t rows="5" maxlength="2000">${esc(av ? i.que || '' : i.hechos || '')}</textarea></div>
+    ${av ? `<div class="campo"><label>Lo que se hizo</label><textarea data-h rows="3" maxlength="1000">${esc(i.hizo || '')}</textarea></div>` : ''}
+    <p class="error" data-e role="alert"></p>
+    <div class="fila-btn"><button type="button" class="btn oro chico" data-ok>Guardar corrección</button><button type="button" class="btn linea chico" data-x>Cancelar</button></div>`;
+  const ta = box.querySelector('[data-t]'); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+  box.querySelector('[data-x]').addEventListener('click', () => { box.hidden = true; box.innerHTML = ''; b.hidden = false; });
+  box.querySelector('[data-ok]').addEventListener('click', async ev => {
+    const err = box.querySelector('[data-e]'); err.textContent = '';
+    const t = ta.value.trim(), h = av ? box.querySelector('[data-h]').value.trim() : '';
+    const antesT = av ? (i.que || '') : (i.hechos || ''), antesH = av ? (i.hizo || '') : '';
+    if (t.length < 10) { err.textContent = 'Escribe lo que pasó (al menos una frase).'; return; }
+    if (t === antesT.trim() && h === antesH.trim()) { err.textContent = 'No cambiaste nada.'; return; }
+    if (!confirm('¿Seguro que quieres corregir el texto?\n\nEl texto nuevo reemplaza al anterior. La Subdirección verá que lo corregiste y conservará el texto original.')) return;
+    ev.target.disabled = true; ev.target.textContent = 'Guardando…';
+    const ahora = new Date().toISOString();
+    const reg = { t: ahora, antes: antesT, ...(av ? { antesHizo: antesH } : {}) };
+    const upd = { ...(av ? { que: t, hizo: h } : { hechos: t }), editado: [...(i.editado || []), reg], actualizado: ahora };
+    try { await updateDoc(doc(db, 'buzon', token, 'inc', i.id), upd); aviso('Listo: el texto quedó corregido.'); misReportes(); }
+    catch (e) { console.error(e); ev.target.disabled = false; ev.target.textContent = 'Guardar corrección';
+      err.textContent = /permission/i.test(e.code || e.message || '') ? 'Todavía no está activado corregir reportes. Avísale a la Subdirección.' : 'No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.'; }
+  });
+}
+
 function formHice(i, b, alGuardar) {
   const box = document.getElementById('mh-' + i.id); box.hidden = false; b.hidden = true;
   box.innerHTML = `<fieldset class="rp-preg"><legend>¿Qué hizo?</legend><div class="rp-conductas">${ACC_DOC.map(a => `<label class="check"><input type="checkbox" data-a="${esc(a)}"> ${esc(a)}</label>`).join('')}</div></fieldset>

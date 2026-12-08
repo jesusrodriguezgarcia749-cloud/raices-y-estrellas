@@ -3051,13 +3051,21 @@ function pedirSeguimiento(i, alVolver = null) {
 function botonesInc(i, exp = true) {
   return `${avisosInc(i)}<div class="fila-btn" style="margin-top:.4rem">${i.cita ? '' : `<button type="button" class="btn linea chico" data-inc-nc="${i.id}">Citar a la familia</button>`}<button type="button" class="btn ${estInc(i) === 'atendido' ? 'linea' : 'oro'} chico" data-inc-at="${i.id}">Seguimiento</button><button type="button" class="btn linea chico" data-inc-ed="${i.id}">Editar</button>${estInc(i) !== 'atendido' ? `<button type="button" class="btn linea chico" data-inc-pide="${i.id}">📲 Pedir seguimiento</button>` : ''}<button type="button" class="btn linea chico" data-inc-afec="${i.id}" title="Si hubo un alumno afectado, avisa a su familia (no cuenta como reporte)">👥 Avisar a la familia del afectado</button>${exp ? `<button type="button" class="btn linea chico" data-inc-exp="${esc(claveAl(i))}">Expediente del alumno</button>` : ''}</div>`;
 }
+// El maestro puede corregir el texto desde su link; aquí se ve que lo corrigió y el texto original.
+function cajaEditado(i) {
+  const E = i.editado || []; if (!E.length) return '';
+  const u = E[E.length - 1], env = [i.avisoFam, i.cita && i.cita.enviado].filter(Boolean).sort()[0];
+  const tarde = env && env < u.t;
+  return `<details style="margin:.2rem 0 .3rem;font-size:.92rem"><summary style="cursor:pointer;color:${tarde ? '#9A3B00' : '#6A5C4C'}">✏️ Corregido por quien lo reportó el ${fTab(String(u.t).slice(0, 10))}${E.length > 1 ? ` (${E.length} veces)` : ''}${tarde ? ' · <b>después de avisar a la familia: revisa si hay que mandarle la aclaración</b>' : ''} · ver texto original</summary>
+    ${E.map((x, k) => `<div style="margin:.3rem 0;padding:.4rem .6rem;background:#F6F1E7;border-radius:8px"><small><b>${k === 0 ? 'Texto original' : `Versión ${k + 1}`}</b> (cambiado el ${fTab(String(x.t).slice(0, 10))}):</small><br>${esc(x.antes || '')}${x.antesHizo ? `<br><small>Lo que se hizo: ${esc(x.antesHizo)}</small>` : ''}</div>`).join('')}</details>`;
+}
 function filaInc(i, exp = true) {
   const S = anotInc(i), e = estInc(i);
   return `<div class="rep-fila" style="display:block">
     <div style="display:flex;justify-content:space-between;gap:.6rem;flex-wrap:wrap"><span><b>${esc(nomInc(i))}</b> <small>· ${esc(grpInc(i).replace(/^(\d)/, '$1.° '))} · ${fCorta(i.fecha)}</small>${i.revisar ? ' <span class="etiqueta" style="background:#FFF1C9;color:#5A4200">Por revisar</span>' : ''}${esConf(i) ? ' <span class="etiqueta" style="background:#F7D9D9;color:#7A1F1F">🔒 Confidencial</span>' : ''}${i.gravedad === 'grave' ? ' <span class="etiqueta" style="background:#B42318;color:#fff">⚠ Grave</span>' : ''}${i.origen === 'maestro' ? ' <span class="etiqueta" style="background:#E3ECF8;color:#1F3E6E">📲 Del link</span>' : ''}</span>
       <span class="envio ${colEst[e]}"${e === 'seguimiento' ? ' style="background:#E3ECF8;color:#1F3E6E"' : ''}>${estTxt(i)}</span></div>
     <div style="margin:.3rem 0">${chipsTipos(i.tipos)}</div>
-    <p style="margin:.2rem 0">${esc(i.hechos || '')}</p>
+    <p style="margin:.2rem 0">${esc(i.hechos || '')}</p>${cajaEditado(i)}
     <small class="ayuda">Reporta: ${esc(i.reporta || '—')}${i.cargoReporta && i.cargoReporta !== 'Docente' ? ` (${esc(i.cargoReporta)})` : ''}${i.capturo ? ' · lo capturó la Subdirección' : ''}${i.asignatura ? ` · ${esc(i.asignatura)}` : ''}${i.hora ? ` · ${hora12(i.hora)}` : ''}${i.origen === 'maestro' && !i.capturo ? ` · ${i.atiende === 'maestro' ? 'Lo atiende el maestro' : i.atiende === 'tutor' ? `Turnado al tutor: ${esc(TUTORES[grpInc(i)] || '—')}` : 'Lo atienden juntos con la Subdirección'}` : ''}</small>
     ${sinSegInc(i) ? `<p style="margin:.3rem 0 0;color:#9A5B00;font-size:.92rem">⏰ Sin movimiento desde el ${fTab(ultMovInc(i))}: nadie ha anotado nada en más de ${DIAS_SIN_SEG} días hábiles.</p>` : ''}
     ${cajaCita(i)}
@@ -4349,6 +4357,7 @@ function filaAviso(av) {
     <b>${t[2]} ${esc(titulo(nomInc(av)))}</b> <small>· ${gNomInc(grpInc(av))} · ${esc(t[1])} · ${fCorta(av.fecha)}${av.hora ? `, ${hora12(av.hora)}` : ''}${av.reporta ? ` · informa ${esc(av.reporta)}` : ''}${av.origen === 'maestro' ? ' (desde su link)' : ''}</small>
     <span class="etiqueta" style="background:${e[1]};color:${e[2]}">${e[0]}</span>
     <p style="margin:.3rem 0 0"><small><b>Lo que pasó:</b> ${esc(av.que || '')}${av.hizo ? `<br><b>Lo que hizo la escuela:</b> ${esc(av.hizo)}` : ''}${li ? `<br>🔗 Ligado al reporte de ${esc(titulo(nomInc(li)))} del ${fCorta(li.fecha)} (esto no se le dice a la familia)` : ''}${av.respuesta ? `<br>📩 <b>Respuesta de la familia:</b> ${esc(av.respuesta)}` : ''}${av.acuerdos ? `<br>🤝 <b>Acuerdos:</b> ${esc(av.acuerdos)}` : ''}${av.avisoFam ? `<br>📨 Avisado el ${fTab(fLoc(av.avisoFam))}` : ''}</small></p>
+    ${cajaEditado(av)}
     <div class="fila-btn" style="margin-top:.35rem">${estAv(av) === 'pendiente' ? `<button type="button" class="btn oro chico" data-av-env="${av.id}">📲 Avisar a la familia</button>` : `<button type="button" class="btn linea chico" data-av-env="${av.id}">Volver a enviar</button>`}${estAv(av) !== 'cerrado' ? `<button type="button" class="btn linea chico" data-av-cer="${av.id}">Respuesta y cierre</button>` : ''}<button type="button" class="btn linea chico" data-av-ed="${av.id}">Editar</button>${av.curp ? `<button type="button" class="btn linea chico" data-ir-al="${esc(claveAl(av))}">Expediente</button>` : ''}</div></div>`;
 }
 function ligarAvisos(cont, alVolver) {
@@ -4583,7 +4592,7 @@ const REGLA_BUZON2 = `    // Links personales del personal (reportes) y de los t
         allow create: if get(/databases/$(database)/documents/buzon/$(token)).data.activo == true
           && request.resource.data.token == token && request.resource.data.origen == 'maestro';
         allow update: if esDirectivo() || (get(/databases/$(database)/documents/buzon/$(token)).data.activo == true
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cita', 'actualizado']));
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cita', 'actualizado', 'hechos', 'que', 'hizo', 'editado']));
         allow delete: if esDirectivo();
       }
       // Copia de los reportes del grupo para el tutor (solo la escribe la Subdirección).
@@ -4826,7 +4835,7 @@ const REGLA_BUZON = `    // Links personales de los maestros para reportar incid
         allow create: if get(/databases/$(database)/documents/buzon/$(token)).data.activo == true
           && request.resource.data.token == token && request.resource.data.origen == 'maestro';
         allow update: if esDirectivo() || (get(/databases/$(database)/documents/buzon/$(token)).data.activo == true
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cita', 'actualizado']));
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cita', 'actualizado', 'hechos', 'que', 'hizo', 'editado']));
         allow delete: if esDirectivo();
       }
     }
