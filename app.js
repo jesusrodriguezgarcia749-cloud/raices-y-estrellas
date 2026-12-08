@@ -2863,7 +2863,7 @@ function cajaCita(i) {
   const venc = !c.resultado && c.fecha && c.fecha < hoyISO();
   return `<div style="margin:.4rem 0;padding:.45rem .6rem;border-radius:10px;background:${venc ? '#FBEDEC' : '#F1F5FB'}"><b>📅 Cita con la familia:</b> ${fCorta(c.fecha)}, ${hora12(c.hora)} · con ${esc(c.con || '—')}${c.motivo ? ` · ${esc(c.motivo)}` : ''}
     <br><small>${c.porConfirmar && !c.enviado ? '<b>Fecha propuesta por el maestro: confírmala o cámbiala antes de enviar el citatorio.</b> ' : ''}${c.enviado ? `📨 Citatorio enviado el ${fTab(c.enviado.slice(0, 10))}` : '<b>⏳ Falta enviar el citatorio</b>'}${c.resultado ? ` · <b>${RES_CITA[c.resultado]}</b>` : venc ? ' · <b style="color:var(--rojo)">la fecha ya pasó y no tiene resultado</b>' : ''}${(c.hist || []).filter(h => h.resultado === 'noasistio').length >= 2 ? ' · <b style="color:var(--rojo)">la familia no ha asistido dos veces: pasa a Subdirección</b>' : ''}</small>
-    <div class="fila-btn" style="margin-top:.3rem">${c.porConfirmar && !c.enviado ? `<button type="button" class="btn linea chico" data-inc-nc="${i.id}">Confirmar o cambiar fecha</button>` : ''}${c.resultado === 'asistio' ? '' : `<button type="button" class="btn ${c.enviado ? 'linea' : 'oro'} chico" data-inc-cit="${i.id}">${c.enviado ? 'Reenviar citatorio' : 'Enviar citatorio'}</button>`}<button type="button" class="btn linea chico" data-inc-res="${i.id}">Resultado de la cita</button></div></div>`;
+    <div class="fila-btn" style="margin-top:.3rem">${c.resultado === 'asistio' ? '' : c.enviado ? `<button type="button" class="btn linea chico" data-inc-cit="${i.id}">Reenviar citatorio</button>` : btnCitaPend(i)}<button type="button" class="btn linea chico" data-inc-res="${i.id}">Resultado de la cita</button></div></div>`;
 }
 function avisoTutorTxt(i) {
   const g = grpInc(i);
@@ -2886,7 +2886,7 @@ function avisosInc(i) {
   const omitido = (k, txt) => i.omitir?.[k] ? `<span class="aviso-pill na">${txt}: no hizo falta</span>` : null;
   const quitar = k => `<button type="button" class="aviso-omit" data-inc-omit="${i.id}|${k}" title="Ya no hace falta este aviso" aria-label="Ya no hace falta este aviso">✕ no hace falta</button>`;
   const fam = i.noAvisar ? '<span class="aviso-pill na">Familia: no requiere aviso</span>'
-    : pill(avisadoInc(i), `data-inc-fam="${i.id}"`, `Familia · ${f(i.avisoFam || i.cita?.enviado)}`, 'Avisar a la familia');
+    : pill(avisadoInc(i), `data-inc-fam="${i.id}"`, `Familia · ${f(i.avisoFam || i.cita?.enviado)}`, citaPend(i) ? 'Avisar y citar a la familia' : 'Avisar a la familia');
   const nT = tut ? esc(tut.split(' ').slice(0, 2).join(' ')) : '', nR = reportaExterno(i) ? esc(titulo(i.reporta.split(' ')[0])) : '';
   const tu = tut && omitido('tutor', `Tutor ${nT}`) ? omitido('tutor', `Tutor ${nT}`) : tut ? (i.avisoTutor ? '' : `<span class="aviso-grupo">`) + pill(!!i.avisoTutor, `data-inc-tut="${i.id}" title="Tutor de ${esc(g.replace(/^(\d)/, '$1.° '))}: ${esc(tut)}"`, `Tutor ${nT} · ${i.avisoTutor ? f(i.avisoTutor) : ''}`, `Avisar al tutor: ${nT}${reportaEsTutor(i) ? ' (también reportó)' : i.atiende === 'tutor' ? ' (turnado)' : ''}`, i.atiende === 'tutor' || i.avisoTutor ? '' : ' opc') + (i.avisoTutor ? '' : `${quitar('tutor')}</span>`) : '';
   const rp = !reportaExterno(i) ? '' : omitido('rep', nR) || ((i.avisoReporta ? '' : '<span class="aviso-grupo">') + pill(!!i.avisoReporta, `data-inc-rep="${i.id}"`, `${nR} · ${i.avisoReporta ? f(i.avisoReporta) : ''}`, `Avisar a ${nR}`, avisadoInc(i) || i.avisoTutor || estInc(i) === 'atendido' ? '' : ' opc') + (i.avisoReporta ? '' : `${quitar('rep')}</span>`));
@@ -3699,6 +3699,17 @@ function vigilarSubnav() {
 const fLoc = iso => { if (!iso) return ''; const d = new Date(iso); return isNaN(d) ? String(iso).slice(0, 10) : d.toLocaleDateString('en-CA'); };
 const hLoc = iso => hora12(new Date(iso).toTimeString().slice(0, 5));
 const avisadoInc = i => !!(i.avisoFam || i.cita?.enviado);
+// Cita que todavía no se le manda a la familia. Si a la familia tampoco se le ha avisado, va todo en un solo mensaje.
+const citaPend = i => !!(i?.cita && !i.cita.enviado && !i.cita.resultado);
+const btnCitaPend = (i, cls = 'btn oro chico') => !citaPend(i) ? '' : !i.avisoFam ? `<button type="button" class="${cls}" data-inc-fam="${i.id}">📲 Avisar y citar a la familia</button>` : `<button type="button" class="${cls}" data-inc-cit="${i.id}">📲 Enviar citatorio</button>`;
+// Campos para confirmar o cambiar la cita dentro de la misma ventana del mensaje.
+function camposCita(c, pre) {
+  return `<div style="margin:.3rem 0 .5rem;padding:.5rem .7rem;border-radius:10px;background:#F1F5FB"><b>📅 Cita con la familia</b>${c.porConfirmar ? ' <small>(la propuso quien reportó: confírmala o cámbiala)</small>' : ''}
+    <div class="rp-nums"><div class="campo"><label for="${pre}-f">Día</label><input id="${pre}-f" type="date" value="${c.fecha || ''}"></div><div class="campo"><label for="${pre}-h">Hora</label><input id="${pre}-h" type="time" value="${c.hora || ''}"></div></div>
+    <div class="campo"><label for="${pre}-con">Le atiende</label><input id="${pre}-con" value="${esc(c.con || 'Subdirección')}"></div>
+    <div class="campo"><label for="${pre}-m">Motivo de la cita</label><input id="${pre}-m" value="${esc(c.motivo || '')}" placeholder="Por ejemplo: platicar sobre su conducta y acordar cómo apoyarlo desde casa"></div></div>`;
+}
+const leeCita = (c, pre) => ({ ...c, fecha: $(`#${pre}-f`)?.value || '', hora: $(`#${pre}-h`)?.value || '', con: $(`#${pre}-con`)?.value.trim() || 'Subdirección', motivo: $(`#${pre}-m`)?.value.trim() || '' });
 const nAvisar = () => new Set(porAvisar(sumarDias(hoyISO(), -7)).map(claveAl)).size + citPorEnviar().length + avPend().length;
 const porAvisar = desde => (incA.lista || []).filter(i => !avisadoInc(i) && !i.noAvisar && !i.cita && (!desde || (i.fecha || '') >= desde));
 const citPorEnviar = () => (incA.lista || []).filter(i => i.cita && !i.cita.enviado && !i.cita.resultado);
@@ -3792,7 +3803,7 @@ function pasosInc(i) {
   P.fam = avisadoInc(i) ? ['ok'] : i.noAvisar ? ['na', 'No requiere aviso'] : cerrado ? ['na'] : [dias >= 1 ? 'no' : 'pe', 'Falta avisar a la familia'];
   P.tut = i.avisoTutor || reportaEsTutor(i) ? ['ok'] : i.omitir?.tutor ? ['na', 'No hizo falta'] : i.atiende === 'tutor' && TUTORES[grpInc(i)] ? ['no', 'Se turnó al tutor y no se le ha avisado'] : ['na', 'Opcional'];
   P.rep = !reportaExterno(i) ? ['na'] : i.avisoReporta ? ['ok'] : i.omitir?.rep ? ['na', 'No hizo falta'] : [cerrado || avisadoInc(i) ? 'no' : 'pe', `Falta contarle a ${titulo((i.reporta || '').split(' ')[0])} cómo va`];
-  P.cit = !c ? ['na'] : c.enviado || c.resultado ? ['ok'] : ['no', c.porConfirmar ? 'Falta confirmar la cita' : 'Falta enviar el citatorio'];
+  P.cit = !c ? ['na'] : c.enviado || c.resultado ? ['ok'] : ['no', i.avisoFam ? 'Falta enviar el citatorio' : 'Falta avisar y citar a la familia'];
   P.cita = !c ? ['na'] : c.resultado === 'asistio' ? ['ok', 'La familia asistió'] : c.resultado === 'noasistio' ? ['no', `La familia no vino a la cita del ${fTab(c.fecha)}`] : c.resultado === 'reprogramada' ? ['pe', 'Se reprogramó'] : c.fecha < hoy ? ['no', `La cita fue el ${fTab(c.fecha)} y nadie anotó cómo fue`] : ['pe', `Cita el ${fTab(c.fecha)}`];
   P.mae = !repDoc ? ['na'] : S.some(a => a.docente || a.token === repDoc.lk.id) ? ['ok'] : cerrado ? ['na'] : [dias > DIAS_SIN_SEG ? 'no' : 'pe', `${repDoc.nom} no ha anotado qué hizo`];
   P.tan = !tl ? ['na', 'El tutor no tiene link'] : S.some(a => a.tutor) ? ['ok'] : cerrado ? ['na'] : [dias > DIAS_SIN_SEG ? 'no' : 'pe', `${titulo(TUTORES[grpInc(i)] || 'El tutor')} no ha anotado qué hizo`];
@@ -4226,7 +4237,7 @@ async function compartirPdfDia(b, x) {
 function faltasInc(i) {
   const hoy = hoyISO(), F = [];
   if (!avisadoInc(i) && !i.noAvisar && !i.cita) F.push('avisar a la familia');
-  if (i.cita && !i.cita.enviado && !i.cita.resultado) F.push(i.cita.porConfirmar ? 'confirmar la cita' : 'enviar el citatorio');
+  if (citaPend(i)) F.push(i.avisoFam ? 'enviar el citatorio' : 'avisar y citar a la familia');
   if (i.cita?.enviado && !i.cita.resultado && i.cita.fecha < hoy) F.push('anotar cómo fue la cita');
   if (i.atiende === 'tutor' && !i.avisoTutor && !i.omitir?.tutor && TUTORES[grpInc(i)]) F.push('avisar al tutor');
   if (reportaExterno(i) && !i.avisoReporta && !i.omitir?.rep && (avisadoInc(i) || i.avisoTutor || estInc(i) === 'atendido')) F.push(`avisar a ${titulo(i.reporta.split(' ')[0])}`);
@@ -4258,7 +4269,7 @@ function tabHoy() {
     <div class="hoy-tipos">${esc(esConf(i) ? 'Asunto confidencial' : (i.tipos || []).join(', ') || 'Reporte')}</div>
     ${tono === 'rojo' ? `<p class="hoy-falta">Falta: ${faltasInc(i).join(' · ')}${i.fecha && i.fecha < hoy ? ` <span class="hoy-dias">· pendiente desde hace ${(d => d === 1 ? 'un día' : d + ' días')(diasDe(i.fecha))}</span>` : ''}</p>` : ''}
     ${avisosInc(i)}
-    <div class="fila-btn" style="margin:.3rem 0 0">${i.cita && !i.cita.enviado && !i.cita.resultado ? (i.cita.porConfirmar ? `<button type="button" class="btn oro chico" data-inc-nc="${i.id}">Confirmar cita</button>` : `<button type="button" class="btn oro chico" data-inc-cit="${i.id}">📲 Enviar citatorio</button>`) : ''}${i.cita?.enviado && !i.cita.resultado && i.cita.fecha < hoy ? `<button type="button" class="btn oro chico" data-inc-res="${i.id}">Anotar cómo fue la cita</button>` : ''}<button type="button" class="btn ${estInc(i) === 'atendido' ? 'linea' : 'oro'} chico" data-inc-at="${i.id}">Seguimiento</button><button type="button" class="btn linea chico" data-hoy-ver="${i.id}">Ver reporte</button></div></div>`;
+    <div class="fila-btn" style="margin:.3rem 0 0">${citaPend(i) && i.avisoFam ? btnCitaPend(i) : ''}${i.cita?.enviado && !i.cita.resultado && i.cita.fecha < hoy ? `<button type="button" class="btn oro chico" data-inc-res="${i.id}">Anotar cómo fue la cita</button>` : ''}<button type="button" class="btn ${estInc(i) === 'atendido' ? 'linea' : 'oro'} chico" data-inc-at="${i.id}">Seguimiento</button><button type="button" class="btn linea chico" data-hoy-ver="${i.id}">Ver reporte</button></div></div>`;
   p.innerHTML = `<div class="tarjeta"><div class="hoy-dia">
       <button type="button" class="hoy-flecha" id="hd-ant" aria-label="Día anterior">‹</button>
       <button type="button" class="hoy-fecha" id="hd-cal" title="Toca para escoger otro día"><span>${nomDia}</span> · ${fechaLarga(fISO(dia))} <small>📅 Cambiar día</small></button>
@@ -4468,7 +4479,7 @@ function tabAvisar() {
     <details class="ayuda-det"><summary>¿Cómo funciona?</summary><p class="ayuda">Toca <b>Enviar</b>: se abre WhatsApp con el mensaje listo y al teléfono del directorio. Regresa a esta página y sigue con el siguiente. Cada envío queda registrado solo; si alguno no salió, márcalo con <b>No se envió</b> abajo. Si WhatsApp te dice que el número no tiene WhatsApp, regresa y toca <b>💬 No tiene WhatsApp: mandar SMS</b>: sale el mismo mensaje por SMS y esa familia queda marcada para que los siguientes avisos salgan por SMS. Con <b>Otra forma</b> también puedes llamar o copiar el mensaje.</p></details>
     <div class="fila-btn">${[['hoy', 'De hoy'], ['semana', 'Últimos 7 días'], ['mes', 'Último mes'], ['todo', 'Todos']].map(([k, t]) => `<button type="button" class="btn ${cvA.rango === k ? 'oro' : 'linea'} chico" data-rg="${k}">${t}</button>`).join('')}</div></div>
   ${cvA.vistos.length ? `<div class="tarjeta"><h3 style="margin:0 0 .3rem">Enviados hace un momento</h3>${cvA.vistos.map(v => `<div class="rep-fila" style="display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;align-items:center"><span>✓ <b>${esc(v.alumno)}</b> <small>· ${esc(TIPO_MSG[v.tipo])} · ${hLoc(v.t)}${v.canal && v.canal !== 'wa' ? ` · por ${CANAL[v.canal]}` : ''}</small></span><span class="fila-btn" style="margin:0">${(!v.canal || v.canal === 'wa') && v.curp && v.id && telOk(contA.mapa?.[v.curp]) ? `<button type="button" class="btn linea chico" data-sms="${v.curp}|${v.id}">💬 No tiene WhatsApp: mandar SMS</button>` : ''}<button type="button" class="btn linea chico" data-anu="${v.curp}|${v.id}">No se envió</button></span></div>`).join('')}</div>` : ''}
-  ${cit.length ? `<div class="tarjeta"><h3 style="margin:0 0 .3rem">Citatorios por enviar (${cit.length})</h3>${cit.map(i => `${filaCV(i, `<br><small>📅 Cita: ${fCorta(i.cita.fecha)}, ${hora12(i.cita.hora)}${i.cita.porConfirmar ? ' · <b>propuesta por el maestro, confirma la fecha</b>' : ''}</small>`)}<span class="fila-btn" style="margin:0">${i.cita.porConfirmar ? `<button type="button" class="btn oro chico" data-inc-nc="${i.id}">Confirmar fecha</button>` : `<button type="button" class="btn oro chico" data-inc-cit="${i.id}">📲 Enviar citatorio</button>`}</span></div>`).join('')}</div>` : ''}
+  ${cit.length ? `<div class="tarjeta"><h3 style="margin:0 0 .3rem">Citatorios por enviar (${cit.length})</h3>${cit.map(i => `${filaCV(i, `<br><small>📅 Cita: ${fCorta(i.cita.fecha)}, ${hora12(i.cita.hora)}${i.cita.porConfirmar ? ' · <b>propuesta por el maestro, confirma la fecha</b>' : ''}</small>`)}<span class="fila-btn" style="margin:0">${btnCitaPend(i)}</span></div>`).join('')}</div>` : ''}
   <div class="tarjeta"><h3 style="margin:0 0 .3rem">Avisos de reporte (${items.length} familia${items.length === 1 ? '' : 's'})</h3>
     ${items.length ? items.map((x, n) => { const i = x.I[0], c = contDe(i); return `${filaCV(i, `<br><small>${x.I.length} reporte${x.I.length === 1 ? '' : 's'}: ${esc([...new Set(x.I.flatMap(z => esConf(z) ? ['Asunto confidencial'] : z.tipos || []))].join(', '))} · ${telOk(c) ? `${esc(c.tutor || 'Familia')} · ${fmtTel(c.tel)}` : '<b style="color:var(--rojo)">sin teléfono en la agenda</b>'}</small>`)}
       <span class="fila-btn" style="margin:0">${n === 0 ? '<span class="etiqueta" style="background:#FFF1C9;color:#5A4200">Siguiente</span>' : ''}<button type="button" class="btn oro chico" data-av="${esc(x.k)}">${canalPref(c) === 'sms' ? '💬 Enviar SMS' : '📲 Enviar'}</button><button type="button" class="btn linea chico" data-av-otro="${esc(x.k)}" title="SMS, llamada o copiar">Otra forma</button>${!telOk(c) && i.curp ? `<button type="button" class="btn linea chico" data-av-tel="${i.curp}">Agregar teléfono</button>` : ''}<button type="button" class="btn linea chico" data-av-no="${esc(x.k)}">No requiere aviso</button></span></div>`; }).join('') : '<p class="vacio">✓ No hay avisos pendientes en este periodo.</p>'}</div>`;
@@ -4504,7 +4515,7 @@ function tabCitas() {
   const fila = (i, btn) => `${filaCV(i, `<br><small>📅 ${fCorta(i.cita.fecha)}, ${hora12(i.cita.hora)} · con ${esc(i.cita.con || '—')}${i.cita.motivo ? ` · ${esc(i.cita.motivo)}` : ''}${i.cita.resultado ? ` · <b>${RES_CITA[i.cita.resultado] || ''}</b>${i.cita.acuerdos ? `: ${esc(i.cita.acuerdos)}` : ''}` : ''}</small>`)}<span class="fila-btn" style="margin:0">${btn}</span></div>`;
   const sec = (t, A, f) => A.length ? `<div class="tarjeta"><h3 style="margin:0 0 .3rem">${t} (${A.length})</h3>${A.map(f).join('')}</div>` : '';
   p.innerHTML = `<div class="tarjeta"><h2>📅 Citas con las familias</h2><p class="ayuda">Todas las citas: las que falta avisar, las próximas, las que ya pasaron sin anotar cómo fueron y las últimas atendidas.</p></div>
-    ${sec('Falta enviar el citatorio', porEnv, i => fila(i, i.cita.porConfirmar ? `<button type="button" class="btn oro chico" data-inc-nc="${i.id}">Confirmar fecha</button>` : `<button type="button" class="btn oro chico" data-inc-cit="${i.id}">📲 Enviar citatorio</button>`))}
+    ${sec('Falta enviar el citatorio', porEnv, i => fila(i, btnCitaPend(i)))}
     ${sec('Próximas', prox, i => fila(i, `${i.cita.fecha === hoy ? '<span class="etiqueta" style="background:#FFF1C9;color:#5A4200">Hoy</span>' : ''}<button type="button" class="btn linea chico" data-inc-res="${i.id}">Anotar resultado</button>`))}
     ${sec('Ya pasaron y no tienen resultado', venc, i => fila(i, `<button type="button" class="btn oro chico" data-inc-res="${i.id}">Anotar resultado</button>`))}
     ${sec('Últimas atendidas', hechas, i => fila(i, ''))}
@@ -4842,36 +4853,42 @@ const REGLA_BUZON = `    // Links personales de los maestros para reportar incid
     match /{ruta=**}/inc/{id} {
       allow read: if esDirectivo();
     }`;
-function textoCitatorio(i) {
-  const c = i.cita, cf = estado.config || {}, cont = i.curp ? contA.mapa?.[i.curp] : null;
-  return `*Escuela Secundaria Técnica N.° 17 · Turno Vespertino*\n\n${cont?.tutor ? `Estimado(a) ${cont.tutor}:` : 'Estimado padre, madre o tutor:'}\n\nPor medio del presente, se le cita para tratar asuntos relacionados con su hijo(a) *${titulo(nomInc(i))}*, de ${grpInc(i).replace(/^(\d)/, '$1.° ')}.\n\n📅 Día: ${fechaLarga(fISO(c.fecha))}\n🕐 Hora: ${hora12(c.hora)}\n👤 Le atiende: ${c.con || 'Subdirección'}${c.motivo ? `\n📝 Motivo: ${c.motivo}` : ''}\n\nLe pedimos su puntual asistencia. Si no le es posible acudir, por favor responda este mensaje para acordar otra fecha.\n\nAtentamente,\n${cf.subdirector || 'Subdirección'}\n${cf.cargoSubdirector || 'Subdirector del Turno Vespertino'}`;
+function textoCitatorio(i, c = i.cita) {
+  const cf = estado.config || {}, cont = i.curp ? contA.mapa?.[i.curp] : null;
+  return `*Escuela Secundaria Técnica N.° 17 · Turno Vespertino*\n\n${cont?.tutor ? `Estimado(a) ${cont.tutor}:` : 'Estimado padre, madre o tutor:'}\n\nPor medio del presente, se le cita para tratar asuntos relacionados con su hijo(a) *${titulo(nomInc(i))}*, de ${grpInc(i).replace(/^(\d)/, '$1.° ')}.\n\n📅 Día: ${c.fecha ? fechaLarga(fISO(c.fecha)) : '____'}\n🕐 Hora: ${c.hora ? hora12(c.hora) : '____'}\n👤 Le atiende: ${c.con || 'Subdirección'}${c.motivo ? `\n📝 Motivo: ${c.motivo}` : ''}\n\nLe pedimos su puntual asistencia. Si no le es posible acudir, por favor responda este mensaje para acordar otra fecha.\n\nAtentamente,\n${cf.subdirector || 'Subdirección'}\n${cf.cargoSubdirector || 'Subdirector del Turno Vespertino'}`;
 }
 // Reporte a la familia por WhatsApp (uno o varios). Lo confidencial no lleva los hechos: se trata en persona.
-function textoAFamilia(L) {
+function textoAFamilia(L, cita = null) {
   const i0 = L[0], cf = estado.config || {}, cont = i0.curp ? contA.mapa?.[i0.curp] : null, uno = L.length === 1;
   const quien = i => { if (esConf(i) || !i.reporta) return ''; const cargo = i.cargoReporta && i.cargoReporta !== 'Docente' ? i.cargoReporta : '';
     return `\n👤 Reporta: ${i.reporta}${cargo ? ` (${cargo})` : i.asignatura ? `, docente de ${i.asignatura}` : ''}`; };
   const item = (i, n) => `${uno ? '' : `*Reporte ${n + 1}*\n`}📅 Fecha: ${fechaLarga(fISO(i.fecha))}${i.hora ? `, ${hora12(i.hora)}` : ''}${quien(i)}${i.asignatura && (esConf(i) || !i.reporta || (i.cargoReporta && i.cargoReporta !== 'Docente')) ? `\n📚 Asignatura: ${i.asignatura}` : ''}\n🏷️ Motivo: ${(i.tipos || ['Otro']).join(', ')}\n📝 Qué pasó: ${esConf(i) ? 'Asunto confidencial: se lo explicaremos en persona.' : (i.hechos || '').trim()}`;
-  return `*Escuela Secundaria Técnica N.° 17 · Turno Vespertino*\n\n${cont?.tutor ? `Estimado(a) ${cont.tutor}:` : 'Estimado padre, madre o tutor:'}\n\nLe informamos que su hijo(a) *${titulo(nomInc(i0))}*, de ${grpInc(i0).replace(/^(\d)/, '$1.° ')}, tiene ${uno ? 'el siguiente reporte' : `los siguientes ${L.length} reportes`}:\n\n${L.map(item).join('\n\n')}\n\nLe pedimos platicar con su hijo(a) sobre esta situación y apoyarnos desde casa para que no se repita. Si tiene alguna duda, puede responder este mensaje o acudir a la escuela.\n\nAtentamente,\n${cf.subdirector || 'Subdirección'}\n${cf.cargoSubdirector || 'Subdirector del Turno Vespertino'}`;
+  return `*Escuela Secundaria Técnica N.° 17 · Turno Vespertino*\n\n${cont?.tutor ? `Estimado(a) ${cont.tutor}:` : 'Estimado padre, madre o tutor:'}\n\nLe informamos que su hijo(a) *${titulo(nomInc(i0))}*, de ${grpInc(i0).replace(/^(\d)/, '$1.° ')}, tiene ${uno ? 'el siguiente reporte' : `los siguientes ${L.length} reportes`}:\n\n${L.map(item).join('\n\n')}\n\n${cita ? `Por este motivo, se le cita a la escuela para platicarlo en persona:\n\n📅 Día: ${cita.fecha ? fechaLarga(fISO(cita.fecha)) : '____'}\n🕐 Hora: ${cita.hora ? hora12(cita.hora) : '____'}\n👤 Le atiende: ${cita.con || 'Subdirección'}${cita.motivo ? `\n📝 Motivo de la cita: ${cita.motivo}` : ''}\n\nLe pedimos su puntual asistencia. Si no le es posible acudir, por favor responda este mensaje para acordar otra fecha.` : 'Le pedimos platicar con su hijo(a) sobre esta situación y apoyarnos desde casa para que no se repita. Si tiene alguna duda, puede responder este mensaje o acudir a la escuela.'}\n\nAtentamente,\n${cf.subdirector || 'Subdirección'}\n${cf.cargoSubdirector || 'Subdirector del Turno Vespertino'}`;
 }
 async function enviarAFamilia(L0, alVolver) {
   L0 = (L0 || []).filter(Boolean); if (!L0.length) return;
   if (!contA.mapa) { try { await cargarContactos(); } catch { contA.mapa = {}; } }
   const i0 = L0[0], cont = i0.curp ? contA.mapa[i0.curp] : null;
+  // Si uno de los reportes trae cita sin enviar, el mismo mensaje lleva el citatorio.
+  const cd = {};
   const pinta = sel => {
-    const L = L0.filter(i => sel.has(i.id)), txt = L.length ? textoAFamilia(L) : '';
-    abrirModal('Enviar reporte a la familia', `<p>${lineaPara(cont, 'con el reporte ya escrito')}</p>
+    const L = L0.filter(i => sel.has(i.id)), ic = L.find(citaPend), cita = () => ic ? leeCita(cd[ic.id] || ic.cita, 'fa') : null;
+    const txt = L.length ? textoAFamilia(L, ic ? cd[ic.id] || ic.cita : null) : '';
+    abrirModal(ic ? 'Avisar y citar a la familia' : 'Enviar reporte a la familia', `<p>${lineaPara(cont, ic ? 'con el reporte y el citatorio en un solo mensaje' : 'con el reporte ya escrito')}</p>
       ${L0.length > 1 ? `<p class="ayuda" style="margin:.2rem 0">Elige qué reportes enviar:</p>${L0.map(i => `<label class="check"><input type="checkbox" data-fsel="${i.id}" ${sel.has(i.id) ? 'checked' : ''}> ${fTab(i.fecha)} · ${esc((i.tipos || ['Otro']).join(', '))}${i.avisoFam ? ' <small class="ayuda">(ya enviado)</small>' : ''}</label>`).join('')}` : ''}
-      <pre style="white-space:pre-wrap;background:#fff;border:1px solid var(--linea);border-radius:10px;padding:.7rem;font:inherit;font-size:.9rem">${esc(txt || 'Elige al menos un reporte.')}</pre>
-      <p class="ayuda">Al tocar el botón queda registrado que la escuela envió el reporte a la familia (fecha y hora), como evidencia. Lo confidencial no lleva los hechos.</p>
+      ${ic ? camposCita(cd[ic.id] || ic.cita, 'fa') : ''}
+      <pre id="fa-txt" style="white-space:pre-wrap;background:#fff;border:1px solid var(--linea);border-radius:10px;padding:.7rem;font:inherit;font-size:.9rem">${esc(txt || 'Elige al menos un reporte.')}</pre>
+      <p class="ayuda">Al tocar el botón queda registrado que la escuela envió el reporte${ic ? ' y el citatorio' : ''} a la familia (fecha y hora), como evidencia. Lo confidencial no lleva los hechos.</p><p id="fa-err" class="error" role="alert"></p>
       <div class="fila-btn">${btnPrincipal('fa-env', cont, 'el reporte')}${i0.curp ? '<button type="button" class="btn linea" id="fa-tel">Editar teléfono</button>' : ''}</div>${L.length ? btnsCanal(cont) : ''}`);
     if (!L.length) $('#fa-env').disabled = true;
-    document.querySelectorAll('[data-fsel]').forEach(c => c.addEventListener('change', () => { c.checked ? sel.add(c.dataset.fsel) : sel.delete(c.dataset.fsel); pinta(sel); }));
+    if (ic) ['f', 'h', 'con', 'm'].forEach(k => $(`#fa-${k}`).addEventListener('input', () => { cd[ic.id] = cita(); $('#fa-txt').textContent = textoAFamilia(L, cd[ic.id]); }));
+    document.querySelectorAll('[data-fsel]').forEach(c => c.addEventListener('change', () => { if (ic) cd[ic.id] = cita(); c.checked ? sel.add(c.dataset.fsel) : sel.delete(c.dataset.fsel); pinta(sel); }));
     $('#fa-tel')?.addEventListener('click', () => formContacto(i0.curp, () => enviarAFamilia(L0, alVolver)));
     document.querySelectorAll('#modal-cuerpo [data-canal]').forEach(b => b.addEventListener('click', async () => {
-      const canal = b.dataset.canal; await enviarCanal(canal, cont, txt);
+      const c = cita(); if (c && (!c.fecha || !c.hora)) { $('#fa-err').textContent = 'Pon el día y la hora de la cita.'; return; }
+      const canal = b.dataset.canal, txt = textoAFamilia(L, c); await enviarCanal(canal, cont, txt);
       const t = new Date().toISOString();
-      try { await Promise.all(L.map(i => updateDoc(refInc(i), { avisoFam: t }))); L.forEach(i => i.avisoFam = t); await registrarMsg(i0.curp, { tipo: 'reporte', canal, txt, inc: L.map(i => i.id), alumno: titulo(nomInc(i0)), g: grpInc(i0), resumen: [...new Set(L.flatMap(z => z.tipos || []))].join(', ') }); bitacora(`reporte enviado a la familia (${CANAL[canal]})`, nomInc(i0)); cerrarModal(); await trasGuardarInc(alVolver); aviso(avisoCanal(canal, 'Aviso a la familia')); }
+      try { await Promise.all(L.map(i => updateDoc(refInc(i), { avisoFam: t, ...(i === ic ? { cita: { ...c, enviado: t, porConfirmar: false }, ...(estInc(i) === 'pendiente' ? { estado: 'seguimiento' } : {}) } : {}) }))); L.forEach(i => i.avisoFam = t); await registrarMsg(i0.curp, { tipo: 'reporte', canal, txt, inc: L.map(i => i.id), alumno: titulo(nomInc(i0)), g: grpInc(i0), resumen: [...new Set(L.flatMap(z => z.tipos || []))].join(', ') + (c ? ` · Cita: ${fTab(c.fecha)}, ${hora12(c.hora)}` : '') }); bitacora(`reporte enviado a la familia (${CANAL[canal]})`, nomInc(i0)); cerrarModal(); await trasGuardarInc(alVolver); aviso(avisoCanal(canal, 'Aviso a la familia')); }
       catch (e) { cerrarModal(); errorInc(e); }
     }));
   };
@@ -4880,15 +4897,19 @@ async function enviarAFamilia(L0, alVolver) {
 async function enviarCitatorio(i, alVolver) {
   if (!i?.cita) return;
   if (!contA.mapa) { try { await cargarContactos(); } catch { contA.mapa = {}; } }
-  const cont = i.curp ? contA.mapa[i.curp] : null, txt = textoCitatorio(i);
+  const cont = i.curp ? contA.mapa[i.curp] : null, edita = !i.cita.enviado;
   abrirModal('Enviar citatorio', `<p>${lineaPara(cont, 'con el citatorio ya escrito')}</p>
-    <pre style="white-space:pre-wrap;background:#fff;border:1px solid var(--linea);border-radius:10px;padding:.7rem;font:inherit;font-size:.9rem">${esc(txt)}</pre>
-    <p class="ayuda">Al tocar el botón queda registrado que la escuela envió el citatorio (fecha y hora), como evidencia.</p>
+    ${edita ? camposCita(i.cita, 'ci') : ''}
+    <pre id="ci-txt" style="white-space:pre-wrap;background:#fff;border:1px solid var(--linea);border-radius:10px;padding:.7rem;font:inherit;font-size:.9rem">${esc(textoCitatorio(i))}</pre>
+    <p class="ayuda">Al tocar el botón queda registrado que la escuela envió el citatorio (fecha y hora), como evidencia.</p><p id="ci-err" class="error" role="alert"></p>
     <div class="fila-btn">${btnPrincipal('ci-env', cont, 'el citatorio')}${i.curp ? '<button type="button" class="btn linea" id="ci-tel">Editar teléfono</button>' : ''}</div>${btnsCanal(cont)}`);
+  const cita = () => edita ? leeCita(i.cita, 'ci') : i.cita;
+  if (edita) ['f', 'h', 'con', 'm'].forEach(k => $(`#ci-${k}`).addEventListener('input', () => { $('#ci-txt').textContent = textoCitatorio(i, cita()); }));
   $('#ci-tel')?.addEventListener('click', () => formContacto(i.curp, () => enviarCitatorio(i, alVolver)));
   document.querySelectorAll('#modal-cuerpo [data-canal]').forEach(b => b.addEventListener('click', async () => {
-    const canal = b.dataset.canal; await enviarCanal(canal, cont, txt);
-    try { await updateDoc(refInc(i), { cita: { ...i.cita, enviado: new Date().toISOString(), porConfirmar: false } }); await registrarMsg(i.curp, { tipo: 'citatorio', canal, txt, inc: [i.id], alumno: titulo(nomInc(i)), g: grpInc(i), resumen: `Cita: ${fTab(i.cita.fecha)}, ${hora12(i.cita.hora)}` }); bitacora(`citatorio enviado (${CANAL[canal]})`, nomInc(i)); cerrarModal(); await trasGuardarInc(alVolver); aviso(avisoCanal(canal, 'Citatorio')); }
+    const c = cita(); if (!c.fecha || !c.hora) { $('#ci-err').textContent = 'Pon el día y la hora de la cita.'; return; }
+    const canal = b.dataset.canal, txt = textoCitatorio(i, c); await enviarCanal(canal, cont, txt);
+    try { await updateDoc(refInc(i), { cita: { ...c, enviado: new Date().toISOString(), porConfirmar: false }, ...(estInc(i) === 'pendiente' ? { estado: 'seguimiento' } : {}) }); await registrarMsg(i.curp, { tipo: 'citatorio', canal, txt, inc: [i.id], alumno: titulo(nomInc(i)), g: grpInc(i), resumen: `Cita: ${fTab(c.fecha)}, ${hora12(c.hora)}` }); bitacora(`citatorio enviado (${CANAL[canal]})`, nomInc(i)); cerrarModal(); await trasGuardarInc(alVolver); aviso(avisoCanal(canal, 'Citatorio')); }
     catch (e) { cerrarModal(); errorInc(e); }
   }));
 }
