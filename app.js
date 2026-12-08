@@ -4992,17 +4992,66 @@ function htmlMinuta(i, logo) {
     <table width="100%" style="width:100%;border-collapse:collapse;font-size:9.5pt">${filasF.map(r => `<tr>${r.join('')}</tr>`).join('')}</table></div></section>`);
 }
 const imprimirMinuta = i => imprimir(htmlMinuta(i));
-// Word editable: documento HTML que Word y WPS abren como .doc (carta, márgenes de 2 cm, Arial).
-function descargarMinutaWord(i) {
-  const logo = new URL('logo-escuela.jpg', location.href).href;
-  const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><title>Minuta de acuerdos</title>
-    <!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View><w:Zoom>100</w:Zoom></w:WordDocument></xml><![endif]-->
-    <style>@page WordSection1{size:8.5in 11in;margin:2cm 2cm 2cm 2cm}div.WordSection1{page:WordSection1}body{font-family:Arial,sans-serif;font-size:10.5pt}p{margin:0 0 6pt}td{font-family:Arial,sans-serif}</style></head>
-    <body><div class="WordSection1">${htmlMinuta(i, logo)}</div></body></html>`;
-  const blob = new Blob(['\ufeff', html], { type: 'application/msword' });
+// Word editable: .docx real armado aquí mismo (JSZip), para que abra en Word, WPS y el celular.
+async function descargarMinutaWord(i) {
+  const JSZip = (await import('https://cdn.jsdelivr.net/npm/jszip@3.10.1/+esm')).default;
+  const mi = i.cita.minuta, g = grpInc(i), f = estado.config || {};
+  const dir = conTitulo(f.director || 'Aurelio May Euan'), sub = conTitulo(f.subdirector || 'Jesús Rodríguez García');
+  const fam = mi.familia, famC = /^(sr|sra|srita|c)\.?\s/i.test(fam) ? fam : `C. ${fam}`, famRol = /\(.+\)/.test(fam) ? famC : `${famC}, padre, madre y/o Tutor`;
+  const alumno = titulo(nomInc(i)), gradoTxt = ['', 'Primer', 'Segundo', 'Tercer'][+g[0]] || g[0], grupo = g.slice(1);
+  const d = fISO(mi.fecha), fechaTxt = `${String(d.getDate()).padStart(2, '0')} de ${fechaLarga(d).replace(/^\d+ de /, '')}`;
+  const motivo = (i.tipos || []).length ? `la situación de ${i.tipos.join(', ').toLowerCase()}` : 'la conducta';
+  const folio = `MIN-${mi.fecha.replace(/-/g, '')}-${String(i.id).slice(-4).toUpperCase()}`;
+  const x = t => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  // r: [texto, negrita] · P: párrafo con alineación, tamaño (medios puntos), espacio después y sangría
+  const r = (t, b, sz) => `<w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/>${b ? '<w:b/>' : ''}${sz ? `<w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/>` : ''}</w:rPr><w:t xml:space="preserve">${x(t)}</w:t></w:r>`;
+  const P = (runs, { al = 'both', sz, after = 120, ind, hang } = {}) => `<w:p><w:pPr><w:spacing w:after="${after}" w:line="276" w:lineRule="auto"/>${ind ? `<w:ind w:left="${ind}"${hang ? ` w:hanging="${hang}"` : ''}/>` : ''}<w:jc w:val="${al}"/></w:pPr>${runs.map(z => typeof z === 'string' ? r(z, false, sz) : r(z[0], z[1], sz)).join('')}</w:p>`;
+  const B = t => [t, true];
+  const vineta = (lab, t) => P(['•\t', B(lab + ': '), t], { ind: 360, hang: 360, after: 100 });
+  const celda = (w, cont, al = 'center') => `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>${cont}</w:tc>`;
+  const sinBordes = '<w:tblBorders><w:top w:val="nil"/><w:left w:val="nil"/><w:bottom w:val="nil"/><w:right w:val="nil"/><w:insideH w:val="nil"/><w:insideV w:val="nil"/></w:tblBorders>';
+  const tabla = (filas, anchos, extra = '') => `<w:tbl><w:tblPr><w:tblW w:w="${anchos.reduce((a, b) => a + b, 0)}" w:type="dxa"/>${sinBordes}<w:tblLayout w:type="fixed"/>${extra}</w:tblPr><w:tblGrid>${anchos.map(a => `<w:gridCol w:w="${a}"/>`).join('')}</w:tblGrid>${filas.map(c => `<w:tr><w:trPr><w:cantSplit/></w:trPr>${c}</w:tr>`).join('')}</w:tbl>`;
+  // Membrete: escudo, datos de la escuela y folio
+  const img = `<w:p><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="764540" cy="889000"/><wp:docPr id="1" name="Escudo"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="1" name="escudo.jpg"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdImg"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="764540" cy="889000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
+  const centro = [P(['SECRETARÍA DE EDUCACIÓN DEL ESTADO DE CAMPECHE'], { al: 'center', sz: 16, after: 0 }), P([B('ESCUELA SECUNDARIA TÉCNICA N.° 17')], { al: 'center', sz: 28, after: 0 }),
+    P(['Turno Vespertino · C.C.T. 04DST0017E · Zona Escolar 05'], { al: 'center', sz: 18, after: 0 }),
+    P([`${f.domicilio || DOMICILIO_EST17}, San Francisco de Campeche, Campeche${f.telEscuela ? ` · Tel. ${f.telEscuela}` : ''}`], { al: 'center', sz: 15, after: 0 })].join('');
+  const derecha = [P(['Ciclo escolar'], { al: 'right', sz: 15, after: 0 }), P([B(CICLO)], { al: 'right', sz: 15, after: 0 }), P(['Folio'], { al: 'right', sz: 15, after: 0 }), P([B(folio)], { al: 'right', sz: 14, after: 0 })].join('');
+  const membrete = tabla([celda(1400, img, 'left') + celda(6700, centro) + celda(1838, derecha)], [1400, 6700, 1838]) + `<w:p><w:pPr><w:pBdr><w:bottom w:val="double" w:sz="6" w:space="1" w:color="1D2A44"/></w:pBdr><w:spacing w:after="200"/></w:pPr></w:p>`;
+  const tit = t => P([B(t)], { al: 'center', after: 120 });
+  const firma = (nom, cargo) => celda(4969, [P([''], { al: 'center', after: 0 }), P([''], { al: 'center', after: 0 }), P([''], { al: 'center', after: 0 }), P(['_______________________________'], { al: 'center', after: 0 }), P([B(nom)], { al: 'center', sz: 19, after: 0 }), P([cargo], { al: 'center', sz: 19, after: 0 })].join(''));
+  const otros = [mi.alumno ? firma(alumno, 'Alumno(a)') : '', i.reporta && !/subdirec/i.test(i.cargoReporta || '') && !/direc/i.test(i.reporta) ? firma(i.reporta, i.cargoReporta || 'Quien reportó') : ''].filter(Boolean);
+  const vacia = celda(4969, P(['']));
+  const filasF = [firma(dir, 'Director de la Escuela') + firma(sub, 'Subdirector de la Escuela'), firma(famC, 'Padre, madre y/o Tutor') + (otros[0] || vacia), ...(otros[1] ? [otros[1] + vacia] : [])];
+  const cuerpo = [membrete, tit('MINUTA DE ACUERDOS'),
+    P(['En la Ciudad de San Francisco de Campeche, Campeche; siendo las ', B(`${mi.hora || '____'} horas`), ', del día de hoy ', B(fechaTxt), ', estando reunidos en el domicilio que ocupa la Escuela ', B('Secundaria Técnica N.° 17'), ' Turno ', B('Vespertino'), ', ubicado en ', B(f.domicilio || DOMICILIO_EST17), ' de esta ciudad, por parte de la escuela ', B(mi.presentes), ', se hace constar que comparece ante nosotros el(la) ', B(famRol), mi.alumno ? ', acompañado(a) del alumno(a)' : '', '. Que el motivo de celebrar la presente Minuta de Acuerdos es relativo a ', B(motivo), i.cita.motivo ? `, con el propósito de ${i.cita.motivo.charAt(0).toLowerCase() + i.cita.motivo.slice(1)}` : '', ', del alumno(a) ', B(alumno), ' del ', B(gradoTxt), ' grado, grupo ', B(grupo), ' de este Centro Educativo. Acto seguido se procede a desahogar la reunión en los términos siguientes:']),
+    `<w:p><w:pPr><w:pBdr><w:bottom w:val="dashed" w:sz="6" w:space="1" w:color="000000"/></w:pBdr><w:spacing w:after="200"/></w:pPr></w:p>`,
+    tit('ASUNTO A TRATAR:'),
+    P(['El alumno(a) ', B(alumno), ' del ', B(gradoTxt), ' grado, grupo ', B(grupo), ': ', esConf(i) ? 'se trata un asunto de carácter confidencial que obra en el expediente del alumno(a).' : (i.hechos || '').replace(/\.?\s*$/, '.'), ' La institución, en estricto cumplimiento del ', B('Interés Superior de la Niñez'), ', establece los presentes acuerdos de corresponsabilidad con la familia.'], { after: 200 }),
+    tit('PUNTOS DE ACUERDO:'),
+    P(['La presente Minuta tiene la finalidad de hacer del conocimiento del(la) ', B(famRol), ' del alumno(a) ', B(alumno), ' la situación expuesta y las acciones que la escuela implementará a favor del alumno(a). Por último, las partes MANIFIESTAN que se encuentran enteradas y asumen los siguientes compromisos:']),
+    ...(mi.acAlumno || []).map(t => vineta('Compromiso del alumno(a)', t.replace(/\.?$/, '.'))),
+    ...(mi.acFamilia || []).map(t => vineta('Compromiso del padre, madre y/o Tutor', t.replace(/\.?$/, '.'))),
+    ...(mi.acEscuela || []).map(t => vineta('Compromiso de la institución', t.replace(/\.?$/, '.'))),
+    ...(mi.revision ? [vineta('Seguimiento', `los presentes acuerdos se revisarán el día ${fechaLarga(fISO(mi.revision))}.`)] : []),
+    P(['Los presentes acuerdos se sustentan en:'], { after: 100 }),
+    vineta('Ley de los Derechos de Niñas, Niños y Adolescentes del Estado de Campeche', 'garantizando su derecho a un entorno escolar seguro y a una vida libre de violencia.'),
+    vineta('Marco Local de Convivencia Escolar de Campeche', 'estableciendo medidas formativas y preventivas para la sana convivencia.'),
+    vineta('Nueva Escuela Mexicana (NEM)', 'enfocada en el bienestar socioemocional y la corresponsabilidad de la familia como pilar del aprendizaje.'),
+    P([''], { after: 120 }), tit('FIRMAN DE CONFORMIDAD MINUTA DE ACUERDOS').replace('<w:pPr>', '<w:pPr><w:keepNext/>'), tabla(filasF, [4969, 4969])].join('');
+  const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"';
+  const docXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${NS}><w:body>${cuerpo}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="567" w:footer="567" w:gutter="0"/></w:sectPr></w:body></w:document>`;
+  const z = new JSZip();
+  z.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpg" ContentType="image/jpeg"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>');
+  z.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+  z.file('word/_rels/document.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdImg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/escudo.jpg"/><Relationship Id="rIdSt" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
+  z.file('word/styles.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial" w:eastAsia="Arial"/><w:sz w:val="21"/><w:szCs w:val="21"/><w:lang w:val="es-MX"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>');
+  z.file('word/document.xml', docXml);
+  z.file('word/media/escudo.jpg', await (await fetch('logo-escuela.jpg')).arrayBuffer());
+  const blob = await z.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
-  a.download = `Minuta de acuerdos - ${titulo(nomInc(i))} - ${i.cita.minuta.fecha}.doc`;
-  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+  a.download = `Minuta de acuerdos - ${alumno} - ${mi.fecha}.docx`;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 3000);
 }
 async function opcionesMinuta(i, alVolver) {
   if (!contA.mapa) { try { await cargarContactos(); } catch { contA.mapa = {}; } }
@@ -5013,7 +5062,7 @@ async function opcionesMinuta(i, alVolver) {
     <pre style="white-space:pre-wrap;background:#fff;border:1px solid var(--linea);border-radius:10px;padding:.7rem;font:inherit;font-size:.88rem;max-height:14rem;overflow:auto">${esc(textoMinuta(i))}</pre>
     <div class="fila-btn">${btnPrincipal('mi-env', cont, 'la minuta')}</div>${btnsCanal(cont)}`);
   $('#mi-imp').addEventListener('click', () => imprimirMinuta(i));
-  $('#mi-doc').addEventListener('click', () => { descargarMinutaWord(i); aviso('Minuta descargada en Word: ábrela para hacer cambios.'); });
+  $('#mi-doc').addEventListener('click', async e => { e.target.disabled = true; try { await descargarMinutaWord(i); aviso('Minuta descargada en Word: ábrela para hacer cambios.'); } catch (er) { console.error(er); aviso('No se pudo armar el Word. Revisa tu conexión e inténtalo de nuevo.', true); } e.target.disabled = false; });
   document.querySelectorAll('#modal-cuerpo [data-canal]').forEach(b => b.addEventListener('click', async () => {
     const canal = b.dataset.canal, txt = textoMinuta(i); await enviarCanal(canal, cont, txt);
     try { await registrarMsg(i.curp, { tipo: 'minuta', canal, txt, inc: [i.id], alumno: titulo(nomInc(i)), g: grpInc(i), resumen: 'Minuta de acuerdos' }); } catch (e) { console.warn(e); }
