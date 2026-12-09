@@ -89,12 +89,12 @@ function formulario() {
 
     <h3>4. ¿Quién lo atiende?</h3>
     <fieldset class="rp-preg" id="f-at"><div class="rp-ops" style="grid-template-columns:1fr 1fr">
-      ${doc_ ? `<button type="button" class="rp-op" data-at="maestro" style="text-align:left"><b>Lo atiendo yo</b><br><small>Faltas de material, tareas o conducta en clase. Usted cita al padre de familia y da seguimiento.</small></button>`
+      ${doc_ ? `<button type="button" class="rp-op" data-at="maestro" style="text-align:left"><b>Lo atiendo yo</b><br><small>Faltas de material, tareas o conducta en clase. Usted da seguimiento y, solo si hace falta, cita al padre de familia.</small></button>`
         : `<button type="button" class="rp-op" data-at="tutor" style="text-align:left"><b>Lo turno al tutor del grupo</b><br><small>Faltas leves o moderadas. La Subdirección le avisa al tutor para que le dé seguimiento con la familia.</small></button>`}
       <button type="button" class="rp-op" data-at="subdireccion" aria-pressed="${p.at === 'subdireccion'}" style="text-align:left"><b>Lo atendemos juntos con la Subdirección</b><br><small>${doc_ ? 'Para casos graves, como agresiones, acoso, autolesiones o reincidencia. Usted sigue como responsable; la Subdirección le acompaña en la cita y da el seguimiento legal cuando haga falta.' : 'Para casos graves, como agresiones, acoso, autolesiones o reincidencia. La Subdirección lo atiende con el tutor y la familia, y da el seguimiento legal cuando haga falta.'}</small></button></div></fieldset>
     <div id="f-cita">
-      <fieldset class="rp-preg"><legend>¿Hace falta citar al padre de familia?</legend><div class="rp-ops" style="grid-template-columns:1fr 1fr">
-        <button type="button" class="rp-op" data-ci="no" aria-pressed="${(p.ci || 'no') === 'no'}" style="text-align:left"><b>No, solo que la familia esté enterada</b><br><small>La escuela le informa a la familia lo que pasó, sin citatorio.</small></button>
+      <fieldset class="rp-preg"><legend>¿Hace falta citar al padre de familia? <small style="font-weight:400">Si solo quiere informar o dejar constancia, elija «No».</small></legend><div class="rp-ops" style="grid-template-columns:1fr 1fr">
+        <button type="button" class="rp-op" data-ci="no" aria-pressed="${(p.ci || 'no') === 'no'}" style="text-align:left"><b>No, solo informar</b><br><small>Queda como constancia y la escuela le informa a la familia, sin citatorio.</small></button>
         <button type="button" class="rp-op" data-ci="si" aria-pressed="${p.ci === 'si'}" style="text-align:left"><b>Sí, citar a la familia</b><br><small>La escuela envía el citatorio por WhatsApp con el día y la hora.</small></button></div></fieldset>
       <div id="f-cita-datos">
       <div class="rp-nums"><div class="campo"><label for="f-cf">Día de la cita</label><input id="f-cf" type="date" value="${p.cf || ''}"></div>

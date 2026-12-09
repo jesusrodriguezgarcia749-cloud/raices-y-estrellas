@@ -4944,7 +4944,7 @@ async function enviarCitatorio(i, alVolver) {
 const acuerdosTxt = mi => [['El alumno', mi.acAlumno], ['La familia', mi.acFamilia], ['La escuela', mi.acEscuela]].filter(([, L]) => L?.length).map(([q, L]) => `${q} se compromete a: ${L.join('; ')}.`).join(' ') + (mi.revision ? ` Revisión: ${fCorta(mi.revision)}.` : '');
 function textoMinuta(i) {
   const mi = i.cita.minuta, g = grpInc(i), sec = (q, L) => L?.length ? `\n\n*${q}:*\n${L.map((x, k) => `${k + 1}. ${x}`).join('\n')}` : '';
-  return `*Escuela Secundaria Técnica N.° 17 · Turno Vespertino*\n*Minuta de acuerdos*\n\nAlumno(a): ${titulo(nomInc(i))}, ${g[0]}.° ${g.slice(1)}\nFecha: ${fechaLarga(fISO(mi.fecha))}\nAsistieron: ${mi.familia}${mi.alumno ? ', el alumno(a)' : ''} y, por la escuela, ${mi.presentes}.\nMotivo: ${i.cita.motivo || (i.tipos || []).join(', ') || 'seguimiento de un reporte'}.` +
+  return `*Escuela Secundaria Técnica N.° 17 · Turno Vespertino*\n*Minuta de acuerdos*\n\nAlumno(a): ${iniciales(nomInc(i))}, ${g[0]}.° ${g.slice(1)}\nFecha: ${fechaLarga(fISO(mi.fecha))}\nAsistieron: ${mi.familia}${mi.alumno ? ', el alumno(a)' : ''} y, por la escuela, ${mi.presentes}.\nMotivo: ${i.cita.motivo || (i.tipos || []).join(', ') || 'seguimiento de un reporte'}.` +
     sec('El alumno se compromete a', mi.acAlumno) + sec('La familia se compromete a', mi.acFamilia) + sec('La escuela se compromete a', mi.acEscuela) +
     (mi.revision ? `\n\nRevisaremos estos acuerdos el ${fechaLarga(fISO(mi.revision))}.` : '') + `\n\nGracias por su asistencia y su apoyo.\n${estado.config?.subdirector || 'Subdirección'}`;
 }
@@ -4959,6 +4959,24 @@ function membreteOficial(folio, logo = 'logo-escuela.jpg') {
       <div style="font-size:8pt">${esc(f.domicilio || DOMICILIO_EST17)}, San Francisco de Campeche, Campeche${f.telEscuela ? ` · Tel. ${esc(f.telEscuela)}` : ''}</div></td>
     <td width="90" style="width:76pt;border:none;padding:0 0 6pt;text-align:right;font-size:7.5pt;line-height:1.35;vertical-align:middle;font-family:Arial,Helvetica,sans-serif">Ciclo escolar<br><b>${CICLO}</b>${folio ? `<br>Folio<br><b>${esc(folio)}</b>` : ''}</td></tr></table>`;
 }
+// Por ley no se expone a otros alumnos: en la minuta el alumno va solo con iniciales (Jesús Rodríguez García, JRG)
+// y del texto se quitan los nombres de otros alumnos de la escuela, que quedan como «un(a) compañero(a)».
+const PARTICULAS = new Set(['de', 'del', 'la', 'las', 'los', 'y', 'e']);
+const iniciales = n => String(n || '').split(/\s+/).filter(w => w && !PARTICULAS.has(normal(w))).map(w => w[0].toUpperCase()).join('');
+function sinOtrosAlumnos(texto, curp) {
+  if (!texto) return '';
+  // El propio alumno también queda con iniciales; los demás, como «un(a) compañero(a)».
+  const pal = texto.split(/(\s+)/), sets = (estado.alumnos || []).filter(a => a.nombre).map(a => Object.assign(new Set(normal(a.nombre).split(/\s+/).filter(w => !PARTICULAS.has(w))), { propio: a.curp === curp, ini: iniciales(a.nombre) }));
+  const limpia = w => normal(w).replace(/[^a-zñü]/g, '');
+  const out = []; let k = 0;
+  while (k < pal.length) {
+    if (/^\s+$/.test(pal[k]) || !/^[A-ZÁÉÍÓÚÑ]/.test(pal[k])) { out.push(pal[k]); k++; continue; }
+    let mejor = 0, quien = null;
+    for (const S of sets) { let n = 0, j = k, cuenta = 0; while (j < pal.length) { if (/^\s+$/.test(pal[j])) { j++; continue; } const w = limpia(pal[j]); if (w && S.has(w) && /^[A-ZÁÉÍÓÚÑ]/.test(pal[j])) { cuenta++; n = j - k + 1; j++; } else if (PARTICULAS.has(w) && cuenta) { j++; } else break; } if (cuenta >= 2 && n > mejor) { mejor = n; quien = S; } }
+    if (mejor) { const fin = pal[k + mejor - 1].match(/[.,;:)]+$/); out.push((quien.propio ? quien.ini : 'un(a) compañero(a)') + (fin ? fin[0] : '')); k += mejor; } else { out.push(pal[k]); k++; }
+  }
+  return out.join('');
+}
 // Minuta con el formato de la escuela (MINUTA DE ACUERDOS de la Subdirección): Arial justificada, acta con
 // domicilio y autoridades, «Asunto a tratar», «Puntos de acuerdo», fundamento y tabla de firmas.
 const DOMICILIO_EST17 = 'Calle 105 N.° 25 entre Calle Carlos Sansores y Calle 4, Colonia Ampliación Bellavista, C.P. 24020';
@@ -4967,7 +4985,7 @@ function htmlMinuta(i, logo) {
   const mi = i.cita.minuta, g = grpInc(i), f = estado.config || {};
   const dir = conTitulo(f.director || 'Aurelio May Euan'), sub = conTitulo(f.subdirector || 'Jesús Rodríguez García');
   // «C.» solo si no trae ya «Sr./Sra.»; «padre, madre y/o Tutor» solo si no dice ya el parentesco entre paréntesis.
-  const fam = mi.familia, famC = /^(sr|sra|srita|c)\.?\s/i.test(fam) ? fam : `C. ${fam}`, famRol = /\(.+\)/.test(fam) ? famC : `${famC}, padre, madre y/o Tutor`, alumno = titulo(nomInc(i)), gradoTxt = ['', 'Primer', 'Segundo', 'Tercer'][+g[0]] || g[0];
+  const fam = mi.familia, famC = /^(sr|sra|srita|c)\.?\s/i.test(fam) ? fam : `C. ${fam}`, famRol = /\(.+\)/.test(fam) ? famC : `${famC}, padre, madre y/o Tutor`, alumno = iniciales(nomInc(i)), gradoTxt = ['', 'Primer', 'Segundo', 'Tercer'][+g[0]] || g[0];
   const d = fISO(mi.fecha), fechaTxt = `${String(d.getDate()).padStart(2, '0')} de ${fechaLarga(d).replace(/^\d+ de /, '')}`;
   const b = t => `<b>${esc(t)}</b>`;
   const punto = (lab, L) => L?.length ? L.map(x => `<li style="margin:0 0 7pt"><b>${lab}:</b> ${esc(x.replace(/\.?$/, '.'))}</li>`).join('') : '';
@@ -4975,12 +4993,12 @@ function htmlMinuta(i, logo) {
   const firma = (nom, cargo) => `<td width="50%" style="width:50%;padding:0 12pt;text-align:center;vertical-align:bottom;border:none"><p style="margin:0;line-height:40pt">&nbsp;</p><p style="margin:0;text-align:center;letter-spacing:0">_________________________________</p><p style="margin:0;font-weight:bold;text-align:center"><b>${esc(nom)}</b></p><p style="margin:0;text-align:center">${cargo}</p></td>`;
   const otros = [mi.alumno ? firma(alumno, 'Alumno(a)') : '', i.reporta && !/subdirec/i.test(i.cargoReporta || '') && !/direc/i.test(i.reporta) ? firma(i.reporta, esc(i.cargoReporta || 'Quien reportó')) : ''].filter(Boolean);
   const filasF = [[firma(dir, 'Director de la Escuela'), firma(sub, 'Subdirector de la Escuela')], [firma(famC, 'Padre, madre y/o Tutor'), otros[0] || '<td style="border:none"></td>'], ...(otros[1] ? [[otros[1], '<td style="border:none"></td>']] : [])];
-  return (`<section class="hoja-imp rg" style="font-family:Arial,Helvetica,sans-serif;font-size:10.5pt;line-height:1.45;text-align:justify">${membreteOficial(`MIN-${mi.fecha.replace(/-/g, '')}-${String(i.id).slice(-4).toUpperCase()}`, logo)}
+  return (`<section class="hoja-imp rg" style="font-family:Arial,Helvetica,sans-serif;font-size:10.5pt;line-height:1.45;text-align:justify">${membreteOficial('', logo)}
     <p style="text-align:center;font-weight:700;margin:6pt 0 10pt">MINUTA DE ACUERDOS</p>
     <p>En la Ciudad de San Francisco de Campeche, Campeche; siendo las ${b(`${mi.hora || '____'} horas`)}, del día de hoy ${b(fechaTxt)}, estando reunidos en el domicilio que ocupa la Escuela ${b('Secundaria Técnica N.° 17')} Turno ${b('Vespertino')}, ubicado en ${b(f.domicilio || DOMICILIO_EST17)} de esta ciudad, por parte de la escuela ${b(mi.presentes)}, se hace constar que comparece ante nosotros el(la) ${b(famRol)}${mi.alumno ? `, acompañado(a) del alumno(a)` : ''}. Que el motivo de celebrar la presente Minuta de Acuerdos es relativo a ${b(motivo)}${i.cita.motivo ? `, con el propósito de ${esc(i.cita.motivo.charAt(0).toLowerCase() + i.cita.motivo.slice(1))}` : ''}, del alumno(a) ${b(alumno)} del ${b(gradoTxt)} grado, grupo ${b(g.slice(1))} de este Centro Educativo. Acto seguido se procede a desahogar la reunión en los términos siguientes:</p>
     <p style="margin:2pt 0 8pt;border-bottom:1pt dashed #000;line-height:2pt;font-size:2pt">&nbsp;</p>
     <p style="text-align:center;font-weight:700;margin:0 0 6pt">ASUNTO A TRATAR:</p>
-    <p>El alumno(a) ${b(alumno)} del ${b(gradoTxt)} grado, grupo ${b(g.slice(1))}: ${esConf(i) ? 'se trata un asunto de carácter confidencial que obra en el expediente del alumno(a).' : esc((i.hechos || '').replace(/\.?\s*$/, '.'))} La institución, en estricto cumplimiento del ${b('Interés Superior de la Niñez')}, establece los presentes acuerdos de corresponsabilidad con la familia.</p>
+    <p>El alumno(a) ${b(alumno)} del ${b(gradoTxt)} grado, grupo ${b(g.slice(1))}: ${esc(asuntoMinuta(i).replace(/\.?\s*$/, '.'))} La institución, en estricto cumplimiento del ${b('Interés Superior de la Niñez')}, establece los presentes acuerdos de corresponsabilidad con la familia.</p>
     <p style="text-align:center;font-weight:700;margin:12pt 0 6pt">PUNTOS DE ACUERDO:</p>
     <p>La presente Minuta tiene la finalidad de hacer del conocimiento del(la) ${b(famRol)} del alumno(a) ${b(alumno)} la situación expuesta y las acciones que la escuela implementará a favor del alumno(a). Por último, las partes MANIFIESTAN que se encuentran enteradas y asumen los siguientes compromisos:</p>
     <ul style="margin:6pt 0 0 14pt;padding:0">${punto('Compromiso del alumno(a)', mi.acAlumno)}${punto('Compromiso del padre, madre y/o Tutor', mi.acFamilia)}${punto('Compromiso de la institución', mi.acEscuela)}${mi.revision ? `<li style="margin:0 0 7pt"><b>Seguimiento:</b> los presentes acuerdos se revisarán el día ${fechaLarga(fISO(mi.revision))}.</li>` : ''}</ul>
@@ -4991,6 +5009,7 @@ function htmlMinuta(i, logo) {
     <div style="break-inside:avoid"><p style="text-align:center;font-weight:700;margin:16pt 0 0">FIRMAN DE CONFORMIDAD MINUTA DE ACUERDOS</p>
     <table width="100%" style="width:100%;border-collapse:collapse;font-size:9.5pt">${filasF.map(r => `<tr>${r.join('')}</tr>`).join('')}</table></div></section>`);
 }
+const asuntoMinuta = i => i.cita.minuta?.asunto || (esConf(i) ? 'se trata un asunto de carácter confidencial que obra en el expediente del alumno(a)' : sinOtrosAlumnos(i.hechos || '', i.curp));
 const imprimirMinuta = i => imprimir(htmlMinuta(i));
 // Word editable: .docx real armado aquí mismo (JSZip), para que abra en Word, WPS y el celular.
 async function descargarMinutaWord(i) {
@@ -4998,10 +5017,9 @@ async function descargarMinutaWord(i) {
   const mi = i.cita.minuta, g = grpInc(i), f = estado.config || {};
   const dir = conTitulo(f.director || 'Aurelio May Euan'), sub = conTitulo(f.subdirector || 'Jesús Rodríguez García');
   const fam = mi.familia, famC = /^(sr|sra|srita|c)\.?\s/i.test(fam) ? fam : `C. ${fam}`, famRol = /\(.+\)/.test(fam) ? famC : `${famC}, padre, madre y/o Tutor`;
-  const alumno = titulo(nomInc(i)), gradoTxt = ['', 'Primer', 'Segundo', 'Tercer'][+g[0]] || g[0], grupo = g.slice(1);
+  const alumno = iniciales(nomInc(i)), gradoTxt = ['', 'Primer', 'Segundo', 'Tercer'][+g[0]] || g[0], grupo = g.slice(1);
   const d = fISO(mi.fecha), fechaTxt = `${String(d.getDate()).padStart(2, '0')} de ${fechaLarga(d).replace(/^\d+ de /, '')}`;
   const motivo = (i.tipos || []).length ? `la situación de ${i.tipos.join(', ').toLowerCase()}` : 'la conducta';
-  const folio = `MIN-${mi.fecha.replace(/-/g, '')}-${String(i.id).slice(-4).toUpperCase()}`;
   const x = t => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   // r: [texto, negrita] · P: párrafo con alineación, tamaño (medios puntos), espacio después y sangría
   const r = (t, b, sz) => `<w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/>${b ? '<w:b/>' : ''}${sz ? `<w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/>` : ''}</w:rPr><w:t xml:space="preserve">${x(t)}</w:t></w:r>`;
@@ -5016,7 +5034,7 @@ async function descargarMinutaWord(i) {
   const centro = [P(['SECRETARÍA DE EDUCACIÓN DEL ESTADO DE CAMPECHE'], { al: 'center', sz: 16, after: 0 }), P([B('ESCUELA SECUNDARIA TÉCNICA N.° 17')], { al: 'center', sz: 28, after: 0 }),
     P(['Turno Vespertino · C.C.T. 04DST0017E · Zona Escolar 05'], { al: 'center', sz: 18, after: 0 }),
     P([`${f.domicilio || DOMICILIO_EST17}, San Francisco de Campeche, Campeche${f.telEscuela ? ` · Tel. ${f.telEscuela}` : ''}`], { al: 'center', sz: 15, after: 0 })].join('');
-  const derecha = [P(['Ciclo escolar'], { al: 'right', sz: 15, after: 0 }), P([B(CICLO)], { al: 'right', sz: 15, after: 0 }), P(['Folio'], { al: 'right', sz: 15, after: 0 }), P([B(folio)], { al: 'right', sz: 14, after: 0 })].join('');
+  const derecha = [P(['Ciclo escolar'], { al: 'right', sz: 15, after: 0 }), P([B(CICLO)], { al: 'right', sz: 15, after: 0 })].join('');
   const membrete = tabla([celda(1400, img, 'left') + celda(6700, centro) + celda(1838, derecha)], [1400, 6700, 1838]) + `<w:p><w:pPr><w:pBdr><w:bottom w:val="double" w:sz="6" w:space="1" w:color="1D2A44"/></w:pBdr><w:spacing w:after="200"/></w:pPr></w:p>`;
   const tit = t => P([B(t)], { al: 'center', after: 120 });
   const firma = (nom, cargo) => celda(4969, [P([''], { al: 'center', after: 0 }), P([''], { al: 'center', after: 0 }), P([''], { al: 'center', after: 0 }), P(['_______________________________'], { al: 'center', after: 0 }), P([B(nom)], { al: 'center', sz: 19, after: 0 }), P([cargo], { al: 'center', sz: 19, after: 0 })].join(''));
@@ -5027,7 +5045,7 @@ async function descargarMinutaWord(i) {
     P(['En la Ciudad de San Francisco de Campeche, Campeche; siendo las ', B(`${mi.hora || '____'} horas`), ', del día de hoy ', B(fechaTxt), ', estando reunidos en el domicilio que ocupa la Escuela ', B('Secundaria Técnica N.° 17'), ' Turno ', B('Vespertino'), ', ubicado en ', B(f.domicilio || DOMICILIO_EST17), ' de esta ciudad, por parte de la escuela ', B(mi.presentes), ', se hace constar que comparece ante nosotros el(la) ', B(famRol), mi.alumno ? ', acompañado(a) del alumno(a)' : '', '. Que el motivo de celebrar la presente Minuta de Acuerdos es relativo a ', B(motivo), i.cita.motivo ? `, con el propósito de ${i.cita.motivo.charAt(0).toLowerCase() + i.cita.motivo.slice(1)}` : '', ', del alumno(a) ', B(alumno), ' del ', B(gradoTxt), ' grado, grupo ', B(grupo), ' de este Centro Educativo. Acto seguido se procede a desahogar la reunión en los términos siguientes:']),
     `<w:p><w:pPr><w:pBdr><w:bottom w:val="dashed" w:sz="6" w:space="1" w:color="000000"/></w:pBdr><w:spacing w:after="200"/></w:pPr></w:p>`,
     tit('ASUNTO A TRATAR:'),
-    P(['El alumno(a) ', B(alumno), ' del ', B(gradoTxt), ' grado, grupo ', B(grupo), ': ', esConf(i) ? 'se trata un asunto de carácter confidencial que obra en el expediente del alumno(a).' : (i.hechos || '').replace(/\.?\s*$/, '.'), ' La institución, en estricto cumplimiento del ', B('Interés Superior de la Niñez'), ', establece los presentes acuerdos de corresponsabilidad con la familia.'], { after: 200 }),
+    P(['El alumno(a) ', B(alumno), ' del ', B(gradoTxt), ' grado, grupo ', B(grupo), ': ', asuntoMinuta(i).replace(/\.?\s*$/, '.'), ' La institución, en estricto cumplimiento del ', B('Interés Superior de la Niñez'), ', establece los presentes acuerdos de corresponsabilidad con la familia.'], { after: 200 }),
     tit('PUNTOS DE ACUERDO:'),
     P(['La presente Minuta tiene la finalidad de hacer del conocimiento del(la) ', B(famRol), ' del alumno(a) ', B(alumno), ' la situación expuesta y las acciones que la escuela implementará a favor del alumno(a). Por último, las partes MANIFIESTAN que se encuentran enteradas y asumen los siguientes compromisos:']),
     ...(mi.acAlumno || []).map(t => vineta('Compromiso del alumno(a)', t.replace(/\.?$/, '.'))),
@@ -5050,7 +5068,7 @@ async function descargarMinutaWord(i) {
   z.file('word/media/escudo.jpg', await (await fetch('logo-escuela.jpg')).arrayBuffer());
   const blob = await z.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
-  a.download = `Minuta de acuerdos - ${alumno} - ${mi.fecha}.docx`;
+  a.download = `Minuta de acuerdos ${alumno} ${g[0]}${g.slice(1)} ${mi.fecha}.docx`;
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 3000);
 }
 async function opcionesMinuta(i, alVolver) {
@@ -5078,6 +5096,7 @@ function formCita(i, alVolver, resultado) {
         <div class="campo"><label for="fr-fam">Familiar que asistió</label><input id="fr-fam" placeholder="Por ejemplo: Sra. Wendy Dzib Colli (mamá)" value="${esc(c.minuta?.familia || '')}"></div>
         <div class="campo"><label for="fr-pres">Por la escuela estuvieron</label><input id="fr-pres" value="${esc(c.minuta?.presentes || c.con || 'Subdirección')}"></div>
         <label class="check"><input type="checkbox" id="fr-alu" ${c.minuta?.alumno === false ? '' : 'checked'}> El alumno estuvo presente</label>
+        <div class="campo"><label for="fr-as">Asunto a tratar (lo que pasó)</label><textarea id="fr-as" rows="3">${esc(c.minuta?.asunto ?? (esConf(i) ? '' : sinOtrosAlumnos(i.hechos, i.curp)))}</textarea><p class="ayuda">Por ley no se nombra a otros alumnos: escribe «un compañero» o «varios alumnos». En la minuta el alumno aparece solo con sus iniciales.</p></div>
         <div class="campo"><label for="fr-a1">Se compromete el alumno a…</label><textarea id="fr-a1" rows="2" placeholder="Por ejemplo: no traer objetos que no se piden en la escuela.">${esc((c.minuta?.acAlumno || []).join('\n'))}</textarea></div>
         <div class="campo"><label for="fr-a2">Se compromete la familia a…</label><textarea id="fr-a2" rows="2" placeholder="Por ejemplo: revisar la mochila antes de salir de casa.">${esc((c.minuta?.acFamilia || []).join('\n'))}</textarea></div>
         <div class="campo"><label for="fr-a3">Se compromete la escuela a…</label><textarea id="fr-a3" rows="2" placeholder="Por ejemplo: informar a la familia de cualquier situación nueva.">${esc((c.minuta?.acEscuela || []).join('\n'))}</textarea></div>
@@ -5096,7 +5115,7 @@ function formCita(i, alVolver, resultado) {
       const r = $('#fr-r').value, hist = [...(c.hist || [])];
       if (r === 'asistio') {
         const ren = id => $(id).value.split('\n').map(x => x.trim().replace(/^[-•*\d.)\s]+/, '').trim()).filter(Boolean);
-        const mi = { fecha: hoyISO(), hora: new Date().toTimeString().slice(0, 5), familia: $('#fr-fam').value.trim(), presentes: $('#fr-pres').value.trim(), alumno: $('#fr-alu').checked,
+        const mi = { fecha: hoyISO(), hora: new Date().toTimeString().slice(0, 5), familia: $('#fr-fam').value.trim(), asunto: $('#fr-as').value.trim(), presentes: $('#fr-pres').value.trim(), alumno: $('#fr-alu').checked,
           acAlumno: ren('#fr-a1'), acFamilia: ren('#fr-a2'), acEscuela: ren('#fr-a3'), revision: $('#fr-rev').value || '' };
         if (!mi.acAlumno.length && !mi.acFamilia.length && !mi.acEscuela.length) { err.textContent = 'Escribe al menos un acuerdo.'; return; }
         if (!mi.familia) { err.textContent = 'Escribe quién de la familia asistió.'; return; }
