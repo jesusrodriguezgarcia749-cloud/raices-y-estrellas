@@ -2901,7 +2901,10 @@ function avisosInc(i) {
   const fam = i.noAvisar ? '<span class="aviso-pill na">Familia: no requiere aviso</span>'
     : pill(avisadoInc(i), `data-inc-fam="${i.id}"`, `Familia · ${f(i.avisoFam || i.cita?.enviado)}`, citaPend(i) ? 'Avisar y citar a la familia' : 'Avisar a la familia');
   const nT = tut ? esc(tut.split(' ').slice(0, 2).join(' ')) : '', nR = reportaExterno(i) ? esc(titulo(i.reporta.split(' ')[0])) : '';
-  const tu = tut && omitido('tutor', `Tutor ${nT}`) ? omitido('tutor', `Tutor ${nT}`) : tut ? (i.avisoTutor ? '' : `<span class="aviso-grupo">`) + pill(!!i.avisoTutor, `data-inc-tut="${i.id}" title="Tutor de ${esc(g.replace(/^(\d)/, '$1.° '))}: ${esc(tut)}"`, `Tutor ${nT} · ${i.avisoTutor ? f(i.avisoTutor) : ''}`, `Avisar al tutor: ${nT}${reportaEsTutor(i) ? ' (también reportó)' : i.atiende === 'tutor' ? ' (turnado)' : ''}`, i.atiende === 'tutor' || i.avisoTutor ? '' : ' opc') + (i.avisoTutor ? '' : `${quitar('tutor')}</span>`) : '';
+  // Si el tutor tiene link, el reporte ya le aparece ahí: no hace falta avisarle; se ve si ya marcó «Enterado».
+  const lkT = tut && !i.avisoTutor && incA.links ? linkTutor(g) : null;
+  const tu = lkT ? `<span class="aviso-pill ${i.tutorEnterado ? 'ok' : 'no opc'}" title="El reporte ya aparece en el link del tutor">${i.tutorEnterado ? `✅ Tutor ${nT}: enterado ${f(i.tutorEnterado)}` : `👀 Tutor ${nT}: en su link, sin «Enterado»`}</span>`
+    : tut && omitido('tutor', `Tutor ${nT}`) ? omitido('tutor', `Tutor ${nT}`) : tut ? (i.avisoTutor ? '' : `<span class="aviso-grupo">`) + pill(!!i.avisoTutor, `data-inc-tut="${i.id}" title="Tutor de ${esc(g.replace(/^(\d)/, '$1.° '))}: ${esc(tut)}"`, `Tutor ${nT} · ${i.avisoTutor ? f(i.avisoTutor) : ''}`, `Avisar al tutor: ${nT}${reportaEsTutor(i) ? ' (también reportó)' : i.atiende === 'tutor' ? ' (turnado)' : ''}`, i.atiende === 'tutor' || i.avisoTutor ? '' : ' opc') + (i.avisoTutor ? '' : `${quitar('tutor')}</span>`) : '';
   const rp = !reportaExterno(i) ? '' : omitido('rep', nR) || ((i.avisoReporta ? '' : '<span class="aviso-grupo">') + pill(!!i.avisoReporta, `data-inc-rep="${i.id}"`, `${nR} · ${i.avisoReporta ? f(i.avisoReporta) : ''}`, `Avisar a ${nR}`, avisadoInc(i) || i.avisoTutor || estInc(i) === 'atendido' ? '' : ' opc') + (i.avisoReporta ? '' : `${quitar('rep')}</span>`));
   return `<div class="avisos-inc">${fam}${tu}${rp}</div>`;
 }
@@ -3828,7 +3831,7 @@ function pasosInc(i) {
   const repDoc = R.find(r => !r.tutor), tl = linkTutor(grpInc(i)), cerrado = estInc(i) === 'atendido';
   const P = {};
   P.fam = avisadoInc(i) ? ['ok'] : i.noAvisar ? ['na', 'No requiere aviso'] : cerrado ? ['na'] : [dias >= 1 ? 'no' : 'pe', 'Falta avisar a la familia'];
-  P.tut = i.avisoTutor || reportaEsTutor(i) ? ['ok'] : i.omitir?.tutor ? ['na', 'No hizo falta'] : i.atiende === 'tutor' && TUTORES[grpInc(i)] ? ['no', 'Se turnó al tutor y no se le ha avisado'] : ['na', 'Opcional'];
+  P.tut = i.avisoTutor || i.tutorEnterado || reportaEsTutor(i) ? ['ok'] : incA.links && TUTORES[grpInc(i)] && linkTutor(grpInc(i)) ? ['pe', 'El tutor no ha marcado «Enterado»'] : i.omitir?.tutor ? ['na', 'No hizo falta'] : i.atiende === 'tutor' && TUTORES[grpInc(i)] ? ['no', 'Se turnó al tutor y no se le ha avisado'] : ['na', 'Opcional'];
   P.rep = !reportaExterno(i) ? ['na'] : i.avisoReporta ? ['ok'] : i.omitir?.rep ? ['na', 'No hizo falta'] : [cerrado || avisadoInc(i) ? 'no' : 'pe', `Falta contarle a ${titulo((i.reporta || '').split(' ')[0])} cómo va`];
   P.cit = !c ? ['na'] : c.enviado || c.resultado ? ['ok'] : ['no', i.avisoFam ? 'Falta enviar el citatorio' : 'Falta avisar y citar a la familia'];
   P.cita = !c ? ['na'] : c.resultado === 'asistio' ? ['ok', 'La familia asistió'] : c.resultado === 'noasistio' ? ['no', `La familia no vino a la cita del ${fTab(c.fecha)}`] : c.resultado === 'reprogramada' ? ['pe', 'Se reprogramó'] : c.fecha < hoy ? ['no', `La cita fue el ${fTab(c.fecha)} y nadie anotó cómo fue`] : ['pe', `Cita el ${fTab(c.fecha)}`];
@@ -4267,7 +4270,9 @@ function faltasInc(i) {
   if (citaPend(i)) F.push(i.avisoFam ? 'enviar el citatorio' : 'avisar y citar a la familia');
   if (i.cita?.enviado && !i.cita.resultado && i.cita.fecha < hoy) F.push('anotar cómo fue la cita');
   if (i.cita?.minuta?.revision && i.cita.minuta.revision <= hoy && !i.cita.minuta.revisado && estInc(i) !== 'atendido') F.push('revisar los acuerdos de la minuta');
-  if (i.atiende === 'tutor' && !i.avisoTutor && !i.omitir?.tutor && TUTORES[grpInc(i)]) F.push('avisar al tutor');
+  const lkT = incA.links && TUTORES[grpInc(i)] ? linkTutor(grpInc(i)) : null;
+  if (lkT) { if (!i.tutorEnterado && !i.avisoTutor && estInc(i) !== 'atendido' && (i.fecha || '') < hoy) F.push('que el tutor marque «Enterado»'); }
+  else if (i.atiende === 'tutor' && !i.avisoTutor && !i.omitir?.tutor && TUTORES[grpInc(i)]) F.push('avisar al tutor');
   if (reportaExterno(i) && !i.avisoReporta && !i.omitir?.rep && (avisadoInc(i) || i.avisoTutor || estInc(i) === 'atendido')) F.push(`avisar a ${titulo(i.reporta.split(' ')[0])}`);
   return F;
 }
@@ -4495,6 +4500,27 @@ function tabAvisos() {
   $('#av-nuevo').addEventListener('click', () => formAviso(null, aqui));
   ligarAvisos(p, aqui); ligarIrAl(p);
 }
+// Reportes que el tutor ya tiene en su link pero no ha marcado «Enterado» (desde el día siguiente al reporte).
+function sinEnterado() {
+  const hoy = hoyISO(), porG = {};
+  (incA.lista || []).filter(i => !i.tutorEnterado && !i.avisoTutor && estInc(i) !== 'atendido' && (i.fecha || '') < hoy && !reportaEsTutor(i)).forEach(i => { const g = grpInc(i); if (TUTORES[g] && linkTutor(g)) (porG[g] ||= []).push(i); });
+  return porG;
+}
+function cajaEnterados() {
+  const porG = sinEnterado(), G = Object.keys(porG).sort(); if (!G.length) return '';
+  return `<div class="tarjeta" style="border-left:5px solid #D9A441"><h3 style="margin:0 0 .3rem">👀 Tutores que no han marcado «Enterado»</h3>
+    <p class="ayuda">Los reportes ya les aparecen en su link («Mi grupo»). Si no los marcan como enterados, recuérdaselo con un mensaje: no lleva nombres de alumnos.</p>
+    ${G.map(g => { const I = porG[g], lk = linkTutor(g), mas = I.map(i => i.fecha).sort()[0];
+      return `<div class="rep-fila" style="display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;align-items:center"><span><b>${gNomInc(g)}</b> · ${esc(titulo(lk.maestro))} <small>· ${I.length} reporte${I.length === 1 ? '' : 's'} sin «Enterado» · el más antiguo del ${fCorta(mas)}</small></span><button type="button" class="btn oro chico" data-rec-tut="${g}">📲 Recordarle</button></div>`; }).join('')}</div>`;
+}
+function ligarEnterados(p) {
+  p.querySelectorAll('[data-rec-tut]').forEach(b => b.addEventListener('click', async () => {
+    const g = b.dataset.recTut, I = sinEnterado()[g] || [], lk = linkTutor(g); if (!lk) return;
+    await cargarTelPersonal();
+    const txt = `Maestro(a) ${titulo(lk.maestro)}: en su link de tutor(a) de ${g[0]}.° ${g.slice(1)} tiene ${I.length} reporte${I.length === 1 ? '' : 's'} de su grupo sin marcar «Enterado». Por favor entre a «Mi grupo», léalos y toque «Enterado»; si les dio seguimiento, regístrelo ahí mismo.\n${urlLinkPersonal(lk.id)}\n\nGracias.\n${estado.config?.subdirector || 'Subdirección'}`;
+    abrirWA(TUTORES[g], txt); aviso('Se abrió WhatsApp con el recordatorio para el tutor.');
+  }));
+}
 function tabAvisar() {
   if (!cvA.vistos) cvA.vistos = [];
   if (!cvCargar('cv-avisar')) return;
@@ -4503,7 +4529,7 @@ function tabAvisar() {
   const porAl = {}; porAvisar(desde).forEach(i => (porAl[claveAl(i)] ||= []).push(i));
   const items = Object.entries(porAl).map(([k, I]) => ({ k, I: I.sort((a, b) => (a.fecha || '').localeCompare(b.fecha || '')) })).sort((a, b) => grpInc(a.I[0]).localeCompare(grpInc(b.I[0])) || nomInc(a.I[0]).localeCompare(nomInc(b.I[0]), 'es'));
   const p = $('#panel'), contDe = i => i.curp ? contA.mapa?.[i.curp] : null;
-  p.innerHTML = `<div class="tarjeta"><h2>📲 Por avisar a las familias</h2>
+  p.innerHTML = `${cajaEnterados()}<div class="tarjeta"><h2>📲 Por avisar a las familias</h2>
     <details class="ayuda-det"><summary>¿Cómo funciona?</summary><p class="ayuda">Toca <b>Enviar</b>: se abre WhatsApp con el mensaje listo y al teléfono del directorio. Regresa a esta página y sigue con el siguiente. Cada envío queda registrado solo; si alguno no salió, márcalo con <b>No se envió</b> abajo. Si WhatsApp te dice que el número no tiene WhatsApp, regresa y toca <b>💬 No tiene WhatsApp: mandar SMS</b>: sale el mismo mensaje por SMS y esa familia queda marcada para que los siguientes avisos salgan por SMS. Con <b>Otra forma</b> también puedes llamar o copiar el mensaje.</p></details>
     <div class="fila-btn">${[['hoy', 'De hoy'], ['semana', 'Últimos 7 días'], ['mes', 'Último mes'], ['todo', 'Todos']].map(([k, t]) => `<button type="button" class="btn ${cvA.rango === k ? 'oro' : 'linea'} chico" data-rg="${k}">${t}</button>`).join('')}</div></div>
   ${cvA.vistos.length ? `<div class="tarjeta"><h3 style="margin:0 0 .3rem">Enviados hace un momento</h3>${cvA.vistos.map(v => `<div class="rep-fila" style="display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;align-items:center"><span>✓ <b>${esc(v.alumno)}</b> <small>· ${esc(TIPO_MSG[v.tipo])} · ${hLoc(v.t)}${v.canal && v.canal !== 'wa' ? ` · por ${CANAL[v.canal]}` : ''}</small></span><span class="fila-btn" style="margin:0">${(!v.canal || v.canal === 'wa') && v.curp && v.id && telOk(contA.mapa?.[v.curp]) ? `<button type="button" class="btn linea chico" data-sms="${v.curp}|${v.id}">💬 No tiene WhatsApp: mandar SMS</button>` : ''}<button type="button" class="btn linea chico" data-anu="${v.curp}|${v.id}">No se envió</button></span></div>`).join('')}</div>` : ''}
@@ -4529,7 +4555,7 @@ function tabAvisar() {
     try { await Promise.all(I.map(i => updateDoc(refInc(i), { noAvisar: true }))); panelDirectivo(); } catch (e) { errorInc(e); }
   }));
   p.querySelectorAll('[data-anu]').forEach(b => b.addEventListener('click', async () => { const [curp, id] = b.dataset.anu.split('|'); if (!curp || !id) { aviso('Este envío no tiene familia ligada; corrígelo desde el reporte.', true); return; } await anularMsg(curp, id); cvA.vistos = cvA.vistos.filter(v => v.id !== id); panelDirectivo(); }));
-  ligarBotonesInc(p);
+  ligarBotonesInc(p); ligarEnterados(p);
 }
 
 /* ---------- Citas ---------- */
@@ -4679,7 +4705,7 @@ const hashTxt = s => { let h = 2166136261; for (let k = 0; k < s.length; k++) { 
 // Lo que ve el tutor de cada reporte (todo, también lo grave y lo confidencial).
 function espejoInc(i) {
   const x = { id: i.id, alumno: titulo(nomInc(i)), curp: i.curp || '', g: grpInc(i), fecha: i.fecha || '', hora: i.hora || '', asignatura: i.asignatura || '', tipos: i.tipos || [], gravedad: i.gravedad || '',
-    hechos: i.hechos || '', reporta: i.reporta || '', cargoReporta: i.cargoReporta || '', estado: estInc(i), confidencial: esConf(i), avisoFam: i.avisoFam || '',
+    hechos: i.hechos || '', reporta: i.reporta || '', cargoReporta: i.cargoReporta || '', estado: estInc(i), confidencial: esConf(i), avisoFam: i.avisoFam || '', tutorEnterado: i.tutorEnterado || '',
     cita: i.cita ? { fecha: i.cita.fecha || '', hora: i.cita.hora || '', con: i.cita.con || '', enviado: i.cita.enviado || '', resultado: i.cita.resultado || '', acuerdos: i.cita.acuerdos || '' } : null,
     anots: anotInc(i).map(a => ({ fecha: a.fecha || '', quien: a.quien || '', que: a.que || '' })) };
   return { ...x, h: hashTxt(JSON.stringify(x)) };
@@ -4697,6 +4723,8 @@ async function syncTutores(forzar = false) {
     for (const lk of (incA.links || []).filter(l => l.activo !== false)) {
       let ss; try { ss = await getDocs(collection(db, 'buzon', lk.id, 'seg')); } catch (e) { console.warn(e); continue; }
       for (const d of ss.docs) { const x = d.data(), i = incA.lista.find(z => z.id === x.inc);
+        // «Enterado» del tutor: solo marca el reporte como leído por el tutor (no es una anotación de seguimiento).
+        if (i && x.enterado) { if (!i.tutorEnterado) { const upd = { tutorEnterado: x.t || new Date().toISOString() }; await updateDoc(refInc(i), upd); Object.assign(i, upd); cambios++; } await deleteDoc(d.ref); continue; }
         if (i) { const tut = x.rol === 'tutor' || (!x.rol && !!lk.tutorDe), gT = x.grupo || lk.tutorDe || grpInc(i);
           const an = { fecha: x.fecha || hoyISO(), quien: '', que: [...(x.acciones || []), x.nota].filter(Boolean).join('. ') + (x.resuelto ? '. Lo da por resuelto' : ''), enterado: '', docentes: true, tutor: tut, docente: !tut, token: lk.id,
             autor: titulo(lk.maestro), rol: tut ? `tutor(a) de ${gNomInc(gT)}` : `${lk.cargo && lk.cargo !== 'Docente' ? lk.cargo.toLowerCase() : 'docente'}${x.asig || i.asignatura ? ` de ${x.asig || i.asignatura}` : ''}` };

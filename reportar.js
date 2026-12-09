@@ -486,11 +486,15 @@ async function miGrupo(recargar = true) {
   const al = Object.values(porAl).map(I => I.sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''))).sort((a, b) => b.length - a.length || a[0].alumno.localeCompare(b[0].alumno, 'es'));
   const pend = GR.L.filter(i => i.estado === 'pendiente').length, fh = iso => `${fLarga(fLoc(iso))}`;
   const anot = a => `${a.fecha ? fLarga(a.fecha) + ': ' : ''}${a.que || 'Atención'}${a.autor ? `. Escribió: ${a.autor}${a.rol ? `, ${a.rol}` : ''}` : a.quien ? ` (${a.quien})` : ''}`;
-  const misPend = id => GR.S.filter(x => x.inc === id);
+  const misPend = id => GR.S.filter(x => x.inc === id && !x.enterado);
+  // «Enterado»: el tutor confirma que leyó el reporte; a la Subdirección le aparece como leído.
+  const ent = i => i.tutorEnterado || GR.S.some(x => x.inc === i.id && x.enterado);
+  const sinEnt = GR.L.filter(i => !ent(i) && i.estado !== 'atendido');
   vista.innerHTML = `${cab()}
   <div class="tarjeta"><h2>Mi grupo: ${g[0]}.° ${esc(g.slice(1))}</h2>
     <p class="ayuda">Como tutor ves todos los reportes de tu grupo, de cualquier maestro, con el detalle completo, y lo que ya hizo la escuela. Registra aquí lo que haces con cada alumno: le llega a la Subdirección.</p>
     <p><b>${GR.L.length}</b> reportes · <b>${pend}</b> pendientes · <b>${Object.keys(porAl).length}</b> alumno${Object.keys(porAl).length === 1 ? '' : 's'}${filtroConc ? ' (filtrado)' : ''}</p>
+    ${sinEnt.length ? `<p style="background:#FBF3E4;padding:.5rem .7rem;border-radius:10px">👀 Tienes <b>${sinEnt.length}</b> reporte${sinEnt.length === 1 ? '' : 's'} sin marcar «Enterado». Léelos y toca «Enterado» en cada uno, o <button type="button" class="btn linea chico" id="gr-ent-todos">marca todos como enterado</button></p>` : ''}
     ${L.length ? `<div class="fila-btn"><button type="button" class="btn oro" id="gr-desc">⬇️ Descargar los reportes del grupo (${L.length})</button></div>${AYUDA_DESC}` : ''}</div>
   ${cajaSemanal()}
   ${GR.C.length ? `<div class="tarjeta"><h3 style="margin-top:0">Concentrados que te envió la Subdirección</h3>${GR.C.map((c, k) => `<div class="rep-fila" style="display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;align-items:center">
@@ -507,9 +511,15 @@ async function miGrupo(recargar = true) {
         ${i.cita ? `<br><small>📅 Cita con la familia: ${fLarga(i.cita.fecha)}, ${hora12(i.cita.hora)}${i.cita.enviado ? ' · citatorio enviado' : ' · falta citatorio'}${i.cita.resultado ? ` · ${RES[i.cita.resultado] || ''}${i.cita.acuerdos ? `: ${esc(i.cita.acuerdos)}` : ''}` : ''}</small>` : ''}
         ${(i.anots || []).length ? `<div class="tg-seg"><b>Seguimiento:</b><br>${i.anots.map(a => '• ' + esc(anot(a))).join('<br>')}</div>` : ''}
         ${misPend(i.id).map(x => `<div class="tg-seg tg-mio">• ${fLarga(x.fecha)}: ${esc([...(x.acciones || []), x.nota].filter(Boolean).join('. '))} <small>(tú · enviado a la Subdirección)</small></div>`).join('')}
-        <div class="fila-btn" style="margin-top:.4rem"><button type="button" class="btn oro chico" data-hice="${esc(i.id)}">Registrar lo que hice</button><button type="button" class="btn linea chico" data-gdesc="${esc(i.curp || i.alumno)}">⬇️ Descargar sus reportes</button></div>
+        <div class="fila-btn" style="margin-top:.4rem">${ent(i) ? '<span style="color:#2E7D4F;font-weight:700;align-self:center">✓ Enterado</span>' : `<button type="button" class="btn oro chico" data-ent="${esc(i.id)}">✓ Enterado</button>`}<button type="button" class="btn ${ent(i) ? 'oro' : 'linea'} chico" data-hice="${esc(i.id)}">Registrar lo que hice</button><button type="button" class="btn linea chico" data-gdesc="${esc(i.curp || i.alumno)}">⬇️ Descargar sus reportes</button></div>
         <div class="tg-form" id="tg-${esc(i.id)}" hidden></div></div>`).join('')}</details>`).join('') : '<p class="ayuda">Tu grupo no tiene reportes por ahora.</p>'}</div>`;
   ligarCab(); ligarSemanal();
+  const marcarEnt = async ids => { const t = new Date().toISOString();
+    try { await Promise.all(ids.map(id => addDoc(collection(db, 'buzon', token, 'seg'), { token, inc: id, enterado: true, t, fecha: hoyISO(), rol: 'tutor', grupo: g })));
+      ids.forEach(id => GR.S.push({ inc: id, enterado: true, t })); aviso(ids.length > 1 ? `Listo: ${ids.length} reportes marcados como enterado.` : 'Listo: marcado como enterado.'); miGrupo(false); }
+    catch (e) { console.error(e); aviso('No se pudo guardar. Revisa tu conexión.', true); } };
+  vista.querySelectorAll('[data-ent]').forEach(b => b.addEventListener('click', () => { b.disabled = true; marcarEnt([b.dataset.ent]); }));
+  $('#gr-ent-todos')?.addEventListener('click', () => { if (confirm(`¿Marcar los ${sinEnt.length} reportes como enterado? Hazlo solo si ya los leíste.`)) marcarEnt(sinEnt.map(i => i.id)); });
   const ord = A => [...A].sort((a, b) => (a.fecha || '').localeCompare(b.fecha || ''));
   $('#gr-desc')?.addEventListener('click', () => imprimir(hojaReportes(ord(L), `Reportes de incidencias del grupo ${g[0]}.° «${g.slice(1)}»`)));
   vista.querySelectorAll('[data-gdesc]').forEach(b => b.addEventListener('click', () => { const I = ord(porAl[b.dataset.gdesc] || []); if (I.length) imprimir(hojaReportes(I, 'Reportes de incidencias del alumno', `${I[0].alumno} · ${I[0].grado}.° «${I[0].grupo}»`)); }));
