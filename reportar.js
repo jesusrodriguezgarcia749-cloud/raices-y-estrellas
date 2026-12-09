@@ -53,7 +53,7 @@ async function iniciar() {
 }
 
 function cab() {
-  return `<div class="rp-alumno"><p class="rp-kicker">Reportes de incidencias · EST 17 Vespertino</p><h1>${esc(B.maestro)}</h1>${B.cargo && B.cargo !== 'Docente' ? `<p style="margin:0 0 .3rem;color:#fff"><b>${esc(B.cargo)}</b></p>` : ''}
+  return `<div class="rp-alumno"><p class="rp-kicker">Reportes de incidencias · EST 17 Vespertino · <span title="Versión de la página">v. 8 dic</span></p><h1>${esc(B.maestro)}</h1>${B.cargo && B.cargo !== 'Docente' ? `<p style="margin:0 0 .3rem;color:#fff"><b>${esc(B.cargo)}</b></p>` : ''}
     <p>Este link es solo tuyo: tus reportes llegan a la Subdirección con tu nombre. No lo compartas.</p></div>
     <div class="fila-btn" style="margin:0 0 1rem"><button type="button" class="btn ${vistaAct === 'nuevo' ? 'oro' : 'linea'}" data-v="nuevo">Nuevo reporte</button><button type="button" class="btn ${vistaAct === 'aviso' ? 'oro' : 'linea'}" data-v="aviso">📣 Aviso a la familia</button><button type="button" class="btn ${vistaAct === 'mios' ? 'oro' : 'linea'}" data-v="mios">Mis reportes</button>${B.tutorDe ? `<button type="button" class="btn ${vistaAct === 'grupo' ? 'oro' : 'linea'}" data-v="grupo">Mi grupo ${B.tutorDe[0]}.° ${B.tutorDe.slice(1)} (tutor)</button>` : ''}</div>`;
 }
@@ -138,7 +138,7 @@ function formulario() {
     if (!d.fecha) { err.textContent = 'Falta la fecha.'; return; }
     if (d.hechos.length < 10) { err.textContent = 'Describe lo que pasó.'; return; }
     if (d.at === 'tutor' || d.ci !== 'si') { d.cf = ''; d.ch = ''; }
-    if (d.at === 'maestro' && d.ci === 'si' && (!d.cf || !d.ch)) { err.textContent = 'Pon el día y la hora de la cita con el padre de familia.'; return; }
+    if (d.at === 'maestro' && d.ci === 'si' && (!d.cf || !d.ch)) { err.textContent = 'Elegiste «Sí, citar a la familia»: pon el día y la hora. Si solo quieres informar, sube y elige «No, solo informar».'; $('#f-cita').scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
     if (d.at !== 'maestro' && !!d.cf !== !!d.ch) { err.textContent = 'Para proponer la cita pon el día y la hora, o deja los dos en blanco.'; return; }
     const conCita = !!(d.cf && d.ch);
     const b = $('#f-ok'); b.disabled = true; b.textContent = 'Enviando…';
