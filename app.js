@@ -4276,6 +4276,31 @@ function faltasInc(i) {
   if (reportaExterno(i) && !i.avisoReporta && !i.omitir?.rep && (avisadoInc(i) || i.avisoTutor || estInc(i) === 'atendido')) F.push(`avisar a ${titulo(i.reporta.split(' ')[0])}`);
   return F;
 }
+// «Mi día»: todo lo que toca hoy en una sola lista, por orden de importancia, cada cosa con su botón.
+function cajaMiDia(hoy, citasHoy) {
+  const L = incA.lista || [], viernes = fISO(hoy).getDay() === 5;
+  const graves = L.filter(i => i.gravedad === 'grave' && estInc(i) === 'pendiente');
+  const urgT = (incA.cumpl || []).filter(i => i.urgente && !i.avisoFam);
+  const cit = citPorEnviar(), famP = L.filter(i => faltasInc(i).some(f => /familia/.test(f) && !/citar/.test(f)));
+  const sinRes = L.filter(i => i.cita?.enviado && !i.cita.resultado && i.cita.fecha < hoy);
+  const avP = avPend(), sinEnt = Object.values(sinEnterado()).reduce((a, I) => a + I.length, 0), nTut = Object.keys(sinEnterado()).length;
+  const revis = L.filter(i => i.cita?.minuta?.revision && i.cita.minuta.revision <= hoy && !i.cita.minuta.revisado && estInc(i) !== 'atendido');
+  const semG = viernes ? [...new Set(cumplSemana().map(grpInc))].length : 0;
+  const items = [
+    [graves.length, `⚠️ ${graves.length} reporte${graves.length === 1 ? '' : 's'} grave${graves.length === 1 ? '' : 's'} sin atender`, '#hoy-hacer'],
+    [citasHoy.length, `📅 ${citasHoy.length} cita${citasHoy.length === 1 ? '' : 's'} con familias hoy${citasHoy.length ? ': ' + citasHoy.sort((a, b) => (a.cita.hora || '').localeCompare(b.cita.hora || '')).map(i => hora12(i.cita.hora)).join(', ') : ''}`, '#hoy-hacer'],
+    [urgT.length, `⚡ ${urgT.length} aviso${urgT.length === 1 ? '' : 's'} urgente${urgT.length === 1 ? '' : 's'} de tareas o material`, 'cv-cumpl'],
+    [cit.length, `📨 ${cit.length} citatorio${cit.length === 1 ? '' : 's'} por enviar`, 'cv-avisar'],
+    [famP.length, `📲 ${famP.length} reporte${famP.length === 1 ? '' : 's'} sin avisar a la familia`, 'cv-avisar'],
+    [avP.length, `📣 ${avP.length} aviso${avP.length === 1 ? '' : 's'} a familias por enviar`, '#hoy-avisos'],
+    [sinRes.length, `📝 ${sinRes.length} cita${sinRes.length === 1 ? '' : 's'} pasada${sinRes.length === 1 ? '' : 's'} sin anotar cómo fue`, '#hoy-hacer'],
+    [revis.length, `📌 ${revis.length} minuta${revis.length === 1 ? '' : 's'} con acuerdos por revisar`, '#hoy-hacer'],
+    [nTut, `👀 ${nTut} tutor${nTut === 1 ? '' : 'es'} con ${sinEnt} reporte${sinEnt === 1 ? '' : 's'} sin «Enterado»`, 'cv-avisar'],
+    [semG, `📋 Es viernes: ${semG} grupo${semG === 1 ? '' : 's'} con resumen semanal para las familias`, 'cv-cumpl'],
+  ].filter(x => x[0]);
+  return `<div class="tarjeta" style="border-left:5px solid var(--oro, #E3B85C)"><h2 style="margin:0 0 .4rem">✅ Mi día</h2>
+    ${items.length ? items.map(([, t, ir]) => `<div class="rep-fila" style="display:flex;justify-content:space-between;gap:.5rem;align-items:center;flex-wrap:wrap"><span>${t}</span><button type="button" class="btn linea chico" data-md="${ir}">Ir</button></div>`).join('') : '<p class="vacio">🎉 No tienes pendientes para hoy.</p>'}</div>`;
+}
 function tabHoy() {
   if (!cvCargar('cv-hoy')) return;
   const L = incA.lista, hoy = hoyISO(), p = $('#panel');
@@ -4309,6 +4334,7 @@ function tabHoy() {
       <button type="button" class="hoy-flecha" id="hd-sig" aria-label="Día siguiente" ${esHoy ? 'disabled' : ''}>›</button>
       ${esHoy ? '' : '<button type="button" class="btn linea chico" id="hd-hoy">Volver a hoy</button>'}</div>
     <div class="resumen hoy-res"><button type="button" data-ir="hoy-solo" aria-pressed="${verDia}"><b>${deHoy}</b>reportes ${deDia}${pendDia ? `<small class="hoy-pend">${pendDia} con avisos pendientes</small>` : ''}</button><button type="button" data-ir="hoy-hacer"><b>${porHacer.length}</b>por hacer</button><button type="button" data-ir="cv-citas"><b>${citasHoy.length}</b>citas ${deDia}</button><button type="button" data-ir="cv-msj"><b>${msj}</b>mensajes ${deDia}</button></div>
+    ${esHoy ? cajaMiDia(hoy, citasHoy) : ''}
     <div class="fila-btn"><button type="button" class="btn oro" id="cv-nueva">Registrar incidencia</button><button type="button" class="btn linea" id="cv-aviso">📣 Aviso a la familia</button>${nAvisar() ? `<button type="button" class="btn linea" id="cv-ir-av">📲 Avisos a familias en serie (${nAvisar()})</button>` : ''}<button type="button" class="btn linea" id="cv-ir-lk">🔗 Links del personal</button><button type="button" class="btn linea" id="cv-parte">📄 Reportes: director y tutores</button></div>
     <div class="fila-btn" style="margin:.2rem 0 0"><small class="ayuda" style="align-self:center">Mostrar reportes de:</small>${[['7', 'Última semana'], ['30', 'Último mes'], ['todo', 'Todos']].map(([k, t]) => `<button type="button" class="btn ${(cvA.hRango || '7') === k ? 'oro' : 'linea'} chico" data-hr="${k}">${t}</button>`).join('')}</div></div>
     ${(() => { const P = avPend(); return P.length ? `<div class="tarjeta" id="hoy-avisos" style="border-left:4px solid #D9822B"><h3 style="margin:0 0 .3rem">📣 Avisos a familias por enviar (${P.length})</h3><p class="ayuda" style="margin:0 0 .4rem">Accidentes o alumnos afectados por un compañero: no son reportes, pero la familia debe saberlo.</p>${P.map(filaAviso).join('')}</div>` : ''; })()}
@@ -4324,6 +4350,9 @@ function tabHoy() {
     ${listos.length ? `<details class="tarjeta hoy-listos"><summary><h2 style="display:inline">🟢 Resueltos (${listos.length})</h2></summary>${listos.map(i => tarjeta(i, 'verde')).join('')}</details>` : ''}`;
   $('#cv-nueva').addEventListener('click', () => formIncidencia());
   $('#cv-aviso')?.addEventListener('click', () => formAviso());
+  p.querySelectorAll('[data-md]').forEach(b => b.addEventListener('click', () => { const t = b.dataset.md;
+    if (t.startsWith('#')) { const el = $(t); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); else if (t === '#hoy-hacer') $('#hoy-hacer')?.scrollIntoView({ behavior: 'smooth' }); }
+    else { estado.pestana = t; panelDirectivo(); } }));
   if ($('#hoy-avisos')) ligarAvisos($('#hoy-avisos'), null);
   ligarIrAl(p);
   $('#cv-ir-av')?.addEventListener('click', () => { estado.pestana = 'cv-avisar'; panelDirectivo(); });

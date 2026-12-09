@@ -27,6 +27,21 @@ const hora12 = h => { if (!h) return ''; const [H, M] = h.split(':').map(Number)
 function aviso(t, mal = false) { const el = $('#aviso'); el.textContent = t; el.classList.toggle('mal', mal); el.hidden = false; clearTimeout(aviso.t); aviso.t = setTimeout(() => { el.hidden = true; }, 3800); }
 
 const TIPOS = ['Uniforme o presentación personal', 'Objetos no permitidos', 'Uso de celular', 'Conducta disruptiva en clase', 'Falta de respeto al docente o personal', 'Agresión física o verbal a compañeros', 'Acoso o uso indebido de redes sociales', 'Incumplimiento de tareas o material', 'Inasistencia, retardo o salida sin permiso', 'Daño a instalaciones o material', 'Conducta inadecuada durante el homenaje o acto cívico', 'Otro'];
+// Frases listas para describir lo que pasó: se muestran según los tipos de falta marcados; el maestro toca y completa.
+const FRASES = {
+  'Uniforme o presentación personal': ['Se presentó sin el uniforme completo.', 'Se presentó sin el uniforme de Educación Física.'],
+  'Objetos no permitidos': ['Traía un objeto no permitido en la escuela: ', 'Se le retiró el objeto y se entregó a la Subdirección.'],
+  'Uso de celular': ['Usó el celular durante la clase sin permiso.', 'Se le pidió guardarlo y no atendió la indicación.'],
+  'Conducta disruptiva en clase': ['Se levantó de su lugar varias veces sin permiso.', 'Platicó y distrajo a sus compañeros durante la explicación.', 'Interrumpió la clase con ruidos o juegos.'],
+  'Falta de respeto al docente o personal': ['Contestó de manera irrespetuosa al recibir una indicación.', 'Usó groserías al dirigirse al docente.'],
+  'Agresión física o verbal a compañeros': ['Empujó a un compañero.', 'Golpeó a un compañero.', 'Insultó a un compañero.', 'Se burló de un compañero frente al grupo.'],
+  'Acoso o uso indebido de redes sociales': ['Publicó o compartió en redes contenido que afecta a un compañero.', 'Molesta de forma repetida a un compañero.'],
+  'Incumplimiento de tareas o material': ['No entregó la tarea.', 'No trajo el material solicitado.', 'No trabajó en la actividad de la clase.'],
+  'Inasistencia, retardo o salida sin permiso': ['Llegó tarde a la clase sin justificación.', 'Salió del salón sin permiso.', 'No entró a la clase estando en la escuela.'],
+  'Daño a instalaciones o material': ['Rayó el mobiliario del salón.', 'Dañó material de la escuela.'],
+  'Conducta inadecuada durante el homenaje o acto cívico': ['Platicó y jugó durante el homenaje.', 'No guardó respeto durante los honores a la bandera.'],
+};
+const FRASES_GEN = ['Se le llamó la atención y no atendió la indicación.', 'Se le llamó la atención y corrigió su actitud.', 'Se platicó con el alumno al terminar la clase.', 'Es la segunda vez que ocurre esta semana.'];
 const GRAV = { leve: 'Leve', moderada: 'Moderada', grave: 'Grave' };
 const EST = { pendiente: 'Pendiente', seguimiento: 'En seguimiento', atendido: 'Atendido' };
 const RES = { asistio: 'Asistió', noasistio: 'No asistió', reprogramada: 'Se reprogramó' };
@@ -143,6 +158,7 @@ function formulario() {
     <fieldset class="rp-preg" id="f-grav"><legend>Gravedad</legend><div class="rp-ops">${Object.entries(GRAV).map(([k, v], i) => `<button type="button" class="rp-op n${i}" data-gr="${k}" aria-pressed="${(p.grav || 'leve') === k}">${v}</button>`).join('')}</div>
       <p class="ayuda">«Grave»: agresión física, acoso, autolesión, objetos peligrosos o algo que requiera atención inmediata. Le llega como urgente a la Subdirección.</p></fieldset>
     <div class="campo"><label for="f-hechos">Describe lo que pasó</label><textarea id="f-hechos" rows="5" maxlength="2000">${esc(p.hechos || '')}</textarea>
+      <div id="f-frases" class="rp-frases" style="display:flex;flex-wrap:wrap;gap:.35rem;margin:.4rem 0"></div>
       <p class="rp-ej">💡 Ejemplo: Durante la clase de Geografía, a las 3:10 p. m., el alumno se levantó varias veces de su lugar y le quitó el cuaderno a un compañero. Se le pidió que lo devolviera y contestó con groserías.</p></div>
 
     <h3>4. ¿Quién lo atiende?</h3>
@@ -190,6 +206,13 @@ function formulario() {
     hechos: $('#f-hechos').value.trim(), at: f.querySelector('[data-at][aria-pressed="true"]')?.dataset.at || atDef, ci: f.querySelector('[data-ci][aria-pressed="true"]')?.dataset.ci || 'no', cf: $('#f-cf').value, ch: $('#f-ch').value, cm: $('#f-cm').value.trim() });
   const borr = () => guardarBorr(leer());
   f.addEventListener('input', () => { borr(); $('#f-err').textContent = ''; });
+  // Frases listas: cambian según los tipos marcados; al tocar una se agrega al texto.
+  const pintaFrases = () => { const T = [...f.querySelectorAll('[data-t]:checked')].map(x => x.dataset.t), L = [...new Set([...T.flatMap(t => FRASES[t] || []), ...FRASES_GEN])];
+    $('#f-frases').innerHTML = `<small style="width:100%;color:#6A5C4C">Toque una frase para agregarla y complétela:</small>` + L.map(t => `<button type="button" class="btn linea chico" data-fr="${esc(t)}" style="font-size:.82rem;padding:.25rem .6rem">+ ${esc(t)}</button>`).join(''); };
+  pintaFrases();
+  f.querySelectorAll('[data-t]').forEach(x => x.addEventListener('change', pintaFrases));
+  $('#f-frases').addEventListener('click', e => { const b = e.target.closest('[data-fr]'); if (!b) return; const ta = $('#f-hechos'), t = b.dataset.fr;
+    ta.value = (ta.value.trim() ? ta.value.trim() + ' ' : '') + t; ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); borr(); });
   f.addEventListener('submit', async e => {
     e.preventDefault(); const d = leer(), err = $('#f-err');
     if (!alSel) { err.textContent = 'Elige al alumno.'; return; }
