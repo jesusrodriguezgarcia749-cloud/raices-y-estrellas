@@ -819,3 +819,9 @@ body.eia-presentando{overflow:hidden}
 .ind-c span{font-size:.68rem;color:var(--tinta2);margin-top:.2rem;white-space:nowrap}
 .ind-imp .tarjeta{break-inside:avoid;border:1px solid #ddd;margin:0 0 8pt;padding:6pt 8pt;border-radius:8px}
 .ind-c{max-width:4.5rem}
+
+/* Pregunta «¿Hace falta citar?»: se marca igual que «¿Quién lo atiende?» */
+.rp-op[data-ci]{position:relative;padding-top:2rem}
+.rp-op[data-ci][aria-pressed="true"]{background:#DDF0E3;border:2.5px solid var(--verde);box-shadow:0 0 0 3px rgba(46,139,87,.18)}
+.rp-op[data-ci][aria-pressed="true"]::after{content:"✓ Elegido";position:absolute;top:.45rem;left:.5rem;background:var(--verde);color:#fff;font-size:.75rem;font-weight:700;border-radius:999px;padding:.1rem .5rem}
+.rp-op[data-ci][aria-pressed="false"]{opacity:.75}

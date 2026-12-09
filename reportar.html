@@ -12,25 +12,38 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%93%8B%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Alegreya:wght@400;700;800&family=Alegreya+Sans:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=2026112604">
+<link rel="stylesheet" href="app.css?v=2026120901">
 </head>
 <body>
 <header class="cab">
   <span class="marca">EST 17 · Reportar incidencia</span>
   <button id="btnInstalar" class="btn oro chico" type="button" hidden>Instalar en mi teléfono</button>
 </header>
+<div id="ayudaInstalar" hidden style="background:#FBF3E4;border-bottom:2px solid #D9A441;padding:.8rem 1rem;font-size:.95rem;line-height:1.5">
+  <b>Para tener su link como app en el teléfono:</b><br>
+  <b>Android (Chrome):</b> toque los tres puntitos ⋮ de arriba a la derecha y elija «Agregar a la pantalla principal» o «Instalar app».<br>
+  <b>iPhone (Safari):</b> toque el botón Compartir (el cuadrito con flecha) y elija «Agregar a inicio».<br>
+  <small>El ícono abre directo su link personal.</small> <button type="button" class="btn linea chico" id="cerrarAyudaInst">Entendido</button>
+</div>
 <main id="vista" class="vista rp-vista">
   <div class="cargando" role="status">Cargando…</div>
 </main>
 <div id="impresion" class="impresion" aria-hidden="true"></div>
 <div id="aviso" class="aviso" role="status" aria-live="polite" hidden></div>
-<script type="module" src="reportar.js?v=2026120804"></script>
+<script type="module" src="reportar.js?v=2026120805"></script>
 <script>
 /* Instalar el link como app: el manifiesto no fija start_url, así que el ícono abre este mismo link con la clave del maestro. */
 let pedirInstalar = null;
 const bi = document.getElementById('btnInstalar');
+const ai = document.getElementById('ayudaInstalar');
+// El botón se ve siempre (menos si ya se abrió como app). Si el teléfono no ofrece instalar solo, muestra cómo hacerlo a mano.
+const yaApp = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+bi.hidden = !!yaApp;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); pedirInstalar = e; bi.hidden = false; });
-bi.addEventListener('click', async () => { if (!pedirInstalar) return; pedirInstalar.prompt(); await pedirInstalar.userChoice.catch(() => {}); pedirInstalar = null; bi.hidden = true; });
+bi.addEventListener('click', async () => {
+  if (!pedirInstalar) { ai.hidden = !ai.hidden; return; }
+  pedirInstalar.prompt(); await pedirInstalar.userChoice.catch(() => {}); pedirInstalar = null; bi.hidden = true; });
+document.getElementById('cerrarAyudaInst').addEventListener('click', () => { ai.hidden = true; });
 addEventListener('appinstalled', () => { bi.hidden = true; });
 </script>
 <script>if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));</script>
