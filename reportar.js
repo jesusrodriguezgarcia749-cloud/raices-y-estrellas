@@ -55,12 +55,70 @@ async function iniciar() {
 function cab() {
   return `<div class="rp-alumno"><p class="rp-kicker">Reportes de incidencias · EST 17 Vespertino · <span title="Versión de la página">v. 8 dic</span></p><h1>${esc(B.maestro)}</h1>${B.cargo && B.cargo !== 'Docente' ? `<p style="margin:0 0 .3rem;color:#fff"><b>${esc(B.cargo)}</b></p>` : ''}
     <p>Este link es solo tuyo: tus reportes llegan a la Subdirección con tu nombre. No lo compartas.</p></div>
-    <div class="fila-btn" style="margin:0 0 1rem"><button type="button" class="btn ${vistaAct === 'nuevo' ? 'oro' : 'linea'}" data-v="nuevo">Nuevo reporte</button><button type="button" class="btn ${vistaAct === 'aviso' ? 'oro' : 'linea'}" data-v="aviso">📣 Aviso a la familia</button><button type="button" class="btn ${vistaAct === 'mios' ? 'oro' : 'linea'}" data-v="mios">Mis reportes</button>${B.tutorDe ? `<button type="button" class="btn ${vistaAct === 'grupo' ? 'oro' : 'linea'}" data-v="grupo">Mi grupo ${B.tutorDe[0]}.° ${B.tutorDe.slice(1)} (tutor)</button>` : ''}</div>`;
+    <div class="fila-btn" style="margin:0 0 1rem"><button type="button" class="btn ${vistaAct === 'nuevo' ? 'oro' : 'linea'}" data-v="nuevo">Nuevo reporte</button>${!B.cargo || B.cargo === 'Docente' ? `<button type="button" class="btn ${vistaAct === 'rapido' ? 'oro' : 'linea'}" data-v="rapido">⚡ Tareas y material</button>` : ''}<button type="button" class="btn ${vistaAct === 'aviso' ? 'oro' : 'linea'}" data-v="aviso">📣 Aviso a la familia</button><button type="button" class="btn ${vistaAct === 'mios' ? 'oro' : 'linea'}" data-v="mios">Mis reportes</button>${B.tutorDe ? `<button type="button" class="btn ${vistaAct === 'grupo' ? 'oro' : 'linea'}" data-v="grupo">Mi grupo ${B.tutorDe[0]}.° ${B.tutorDe.slice(1)} (tutor)</button>` : ''}</div>`;
 }
-function pintar() { if (vistaAct === 'nuevo') formulario(); else if (vistaAct === 'aviso') formAviso(); else if (vistaAct === 'grupo' && B.tutorDe) miGrupo(); else misReportes(); }
+function pintar() { if (vistaAct === 'rapido') formRapido(); else if (vistaAct === 'nuevo') formulario(); else if (vistaAct === 'aviso') formAviso(); else if (vistaAct === 'grupo' && B.tutorDe) miGrupo(); else misReportes(); }
 function ligarCab() { vista.querySelectorAll('[data-v]').forEach(b => b.addEventListener('click', () => { vistaAct = b.dataset.v; pintar(); scrollTo(0, 0); })); }
 
 let alSel = null;
+/* ---------- Reporte rápido de tareas y material: varios alumnos de un jalón. A cada alumno le queda su propio
+   registro (nunca se nombra a un alumno en el de otro). Se junta por semana y el viernes el tutor manda a cada familia
+   un solo resumen; si es urgente, la Subdirección avisa el mismo día. ---------- */
+const FALTAS = { tarea: 'No entregó la tarea', material: 'No trajo material', libro: 'No trajo libro o cuaderno', trabajo: 'No trabajó en clase', uniforme: 'Sin uniforme' };
+function formRapido() {
+  const grupos = [...new Set((B.alumnos || []).map(a => a.g))].sort();
+  const mats = [...new Set((B.materias || []).map(m => typeof m === 'string' ? m : m.m).filter(Boolean))];
+  let g = sessionStorage.getItem('rye_rap_g') || grupos[0] || '';
+  vista.innerHTML = `${cab()}
+  <form class="tarjeta rp-form" id="fr" novalidate>
+    <h2>⚡ Tareas y material</h2>
+    <p class="ayuda" style="background:#FBF3E4;padding:.6rem .8rem;border-radius:10px">Marque a los alumnos que no cumplieron. <b>Cada viernes, el tutor del grupo envía a cada familia un solo resumen</b> de la semana con lo que reportaron todos los maestros. Si es algo que la familia debe saber hoy, marque <b>«Avisar hoy»</b> y la Subdirección le avisará el mismo día.</p>
+    <div class="rp-nums"><div class="campo"><label for="fr-g">Grupo</label><select id="fr-g">${grupos.map(x => `<option value="${x}" ${x === g ? 'selected' : ''}>${x[0]}.° ${x.slice(1)}</option>`).join('')}</select></div>
+      <div class="campo"><label for="fr-mat">Asignatura</label><input id="fr-mat" list="fr-mats" value="${esc(sessionStorage.getItem('rye_rap_m') || mats[0] || '')}"><datalist id="fr-mats">${mats.map(m => `<option value="${esc(m)}">`).join('')}</datalist></div>
+      <div class="campo"><label for="fr-f">Fecha</label><input id="fr-f" type="date" value="${hoyISO()}"></div></div>
+    <fieldset class="rp-preg"><legend>¿Qué faltó?</legend><div class="rp-conductas">${Object.entries(FALTAS).map(([k, v], n) => `<label class="check"><input type="checkbox" data-fa="${k}" ${n === 0 ? 'checked' : ''}> ${v}</label>`).join('')}</div></fieldset>
+    <div class="campo"><label for="fr-nota">Detalle (opcional)</label><input id="fr-nota" maxlength="140" placeholder="Por ejemplo: tarea de la página 40; colores y regla"></div>
+    <h3>Alumnos que no cumplieron <small id="fr-n" style="font-weight:400"></small></h3>
+    <div class="fila-btn"><button type="button" class="btn linea chico" id="fr-todos">Marcar a todos</button><button type="button" class="btn linea chico" id="fr-nadie">Desmarcar a todos</button></div>
+    <p class="ayuda">Si fueron casi todos, toque «Marcar a todos» y quite a los que sí cumplieron.</p>
+    <div id="fr-lista" class="rp-conductas" style="grid-template-columns:1fr"></div>
+    <label class="check" style="margin-top:.8rem;background:#FBEDEC;padding:.5rem .7rem;border-radius:10px"><input type="checkbox" id="fr-urg"> <span><b>Avisar hoy a la familia</b> (urgente). Si no lo marca, va en el resumen del viernes.</span></label>
+    <p class="error" id="fr-err" role="alert"></p>
+    <div class="fila-btn"><button type="submit" class="btn oro" id="fr-ok">Enviar</button></div>
+  </form>`;
+  ligarCab();
+  const f = $('#fr'), lista = $('#fr-lista');
+  const cuenta = () => { const n = f.querySelectorAll('[data-al]:checked').length; $('#fr-n').textContent = n ? `(${n} marcado${n === 1 ? '' : 's'})` : ''; };
+  const pintaLista = () => { g = $('#fr-g').value; try { sessionStorage.setItem('rye_rap_g', g); } catch { /* */ }
+    const A = (B.alumnos || []).filter(a => a.g === g).sort((a, b) => a.n.localeCompare(b.n, 'es'));
+    lista.innerHTML = A.length ? A.map(a => `<label class="check"><input type="checkbox" data-al="${esc(a.c)}"> ${esc(a.n)}</label>`).join('') : '<p class="ayuda">No hay alumnos en este grupo.</p>'; cuenta(); };
+  pintaLista();
+  $('#fr-g').addEventListener('change', pintaLista);
+  lista.addEventListener('change', cuenta);
+  $('#fr-todos').addEventListener('click', () => { lista.querySelectorAll('[data-al]').forEach(x => { x.checked = true; }); cuenta(); });
+  $('#fr-nadie').addEventListener('click', () => { lista.querySelectorAll('[data-al]').forEach(x => { x.checked = false; }); cuenta(); });
+  f.addEventListener('submit', async e => {
+    e.preventDefault(); const err = $('#fr-err'); err.textContent = '';
+    const fa = [...f.querySelectorAll('[data-fa]:checked')].map(x => x.dataset.fa), ids = [...f.querySelectorAll('[data-al]:checked')].map(x => x.dataset.al);
+    const mat = $('#fr-mat').value.trim(), fecha = $('#fr-f').value, nota = $('#fr-nota').value.trim(), urg = $('#fr-urg').checked;
+    if (!fa.length) { err.textContent = 'Marque qué faltó.'; return; }
+    if (!ids.length) { err.textContent = 'Marque al menos a un alumno.'; return; }
+    if (!mat) { err.textContent = 'Escriba la asignatura.'; return; }
+    if (!fecha) { err.textContent = 'Falta la fecha.'; return; }
+    if (!confirm(`¿Enviar el reporte de ${ids.length} alumno${ids.length === 1 ? '' : 's'} de ${g[0]}.° ${g.slice(1)}?`)) return;
+    try { sessionStorage.setItem('rye_rap_m', mat); } catch { /* */ }
+    const b = $('#fr-ok'); b.disabled = true; b.textContent = 'Enviando…';
+    const lote = Date.now().toString(36), ahora = new Date().toISOString();
+    const A = (B.alumnos || []).filter(a => ids.includes(a.c));
+    try {
+      await Promise.all(A.map(a => addDoc(collection(db, 'buzon', token, 'inc'), { token, origen: 'maestro', clase: 'cumplimiento', maestro: B.maestro, reporta: B.maestro, cargoReporta: B.cargo || 'Docente',
+        curp: a.c, alumno: a.n, grado: +a.g[0], grupo: a.g.slice(1), fecha, asignatura: mat, faltas: fa, nota, urgente: urg, lote, nLote: A.length, totalGrupo: (B.alumnos || []).filter(x => x.g === g).length, creadoISO: ahora })));
+      vista.innerHTML = `${cab()}<div class="tarjeta rp-msj"><h2>✓ Enviado</h2><p>Quedó registrado para <b>${A.length}</b> alumno${A.length === 1 ? '' : 's'} de ${g[0]}.° ${g.slice(1)} en ${esc(mat)}. ${urg ? 'La Subdirección avisará hoy a sus familias.' : 'Va en el resumen que el tutor envía el viernes a cada familia.'}</p>
+        <div class="fila-btn"><button type="button" class="btn oro" data-v="rapido">Reportar otro grupo</button><button type="button" class="btn linea" data-v="mios">Ver mis reportes</button></div></div>`; ligarCab(); scrollTo(0, 0);
+    } catch (x) { console.error(x); b.disabled = false; b.textContent = 'Enviar'; err.textContent = 'No se pudo enviar. Revise su conexión e inténtelo de nuevo.'; }
+  });
+}
+
 function formulario() {
   const p = leerBorr() || {};
   const doc_ = !B.cargo || B.cargo === 'Docente', atDef = doc_ ? 'maestro' : 'tutor';
@@ -257,7 +315,7 @@ async function misReportes() {
     L = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.creadoISO || '').localeCompare(a.creadoISO || '')); MS = s2.docs.map(d => d.data()); }
   catch (e) { console.error(e); vista.innerHTML = `${cab()}<div class="tarjeta"><p>No se pudieron cargar tus reportes. Revisa tu conexión.</p></div>`; ligarCab(); return; }
   const anot = a => `${a.fecha ? fLarga(a.fecha) + ': ' : ''}${a.que || 'Atención'}${a.autor ? `. Escribió: ${a.autor}${a.rol ? `, ${a.rol}` : ''}` : a.quien ? ` (${a.quien})` : ''}`;
-  const AV = L.filter(i => i.clase === 'aviso'); L = L.filter(i => i.clase !== 'aviso');
+  const AV = L.filter(i => i.clase === 'aviso'), RAP = L.filter(i => i.clase === 'cumplimiento'); L = L.filter(i => i.clase !== 'aviso' && i.clase !== 'cumplimiento');
   // Lo que escribió el propio maestro sí lo ve aunque el reporte sea confidencial.
   const visibles = i => (i.seg || []).filter(a => a.que && (a.token === token || (!i.confidencial && a.docentes !== false)));
   const misSeg = id => MS.filter(x => x.inc === id);
@@ -281,6 +339,8 @@ async function misReportes() {
       ${i.cita && i.cita.resultado === 'noasistio' ? `<div class="fila-btn" style="margin-top:.4rem"><button type="button" class="btn linea chico" data-res="${i.id}">Nueva cita</button></div>` : ''}
       <div class="fila-btn" style="margin-top:.4rem">${i.capturo ? '' : `<button type="button" class="btn linea chico" data-ed="${i.id}">✏️ Corregir el texto</button>`}<button type="button" class="btn linea chico" data-desc1="${i.id}">⬇️ Descargar este reporte</button></div>
     </div>`).join('') : '<p class="ayuda">Todavía no has enviado reportes con este link.</p>'}</div>
+    ${RAP.length ? (() => { const Lt = {}; RAP.forEach(i => (Lt[i.lote || i.id] ||= []).push(i));
+      return `<details class="tarjeta"><summary><h2 style="display:inline">⚡ Tareas y material (${Object.keys(Lt).length} registro${Object.keys(Lt).length === 1 ? '' : 's'})</h2></summary>${Object.values(Lt).sort((a, b) => (b[0].creadoISO || '').localeCompare(a[0].creadoISO || '')).slice(0, 40).map(I => `<div class="rep-fila"><b>${fLarga(I[0].fecha)}</b> · ${I[0].grado}.° ${esc(I[0].grupo)} · ${esc(I[0].asignatura || '')} · ${(I[0].faltas || []).map(k => FALTAS[k] || k).join(', ')}${I[0].nota ? ` (${esc(I[0].nota)})` : ''} · <b>${I.length}</b> alumno${I.length === 1 ? '' : 's'}${I[0].urgente ? ' · avisar hoy' : ''}</div>`).join('')}</details>`; })() : ''}
     ${AV.length ? `<div class="tarjeta"><h2>Mis avisos a familias (${AV.length})</h2><p class="ayuda">No son reportes: el alumno no cometió falta.</p>${AV.map(i => `<div class="rep-fila" style="display:block"><b>${esc(i.alumno)}</b> <small>· ${i.grado}.° ${esc(i.grupo)} · ${fLarga(i.fecha)} · ${esc(TIPOS_AV[i.tipoAviso] || 'Aviso')}</small>
       <p style="margin:.3rem 0">${esc(i.que || '')}</p>${i.hizo ? `<small style="display:block">Lo que se hizo: ${esc(i.hizo)}</small>` : ''}${notaEd(i)}
       <div class="tg-form" id="me-${i.id}" hidden></div>
@@ -387,12 +447,37 @@ function formHice(i, b, alGuardar) {
 // «Registrar lo que hice» y los concentrados que le manda la Subdirección, con «Enterado».
 const ACC_TUT = ['Platiqué con el alumno', 'Hablé con la familia', 'Lo canalicé a orientación o a trabajo social', 'Acordamos un compromiso'];
 let GR = null, filtroConc = null;
+// Resumen semanal de tareas y material: la Subdirección lo prepara con lo que reportaron todos los maestros; el tutor
+// lo manda a cada familia por WhatsApp (el teléfono viene del directorio de la escuela y no se muestra).
+function cajaSemanal() {
+  const L = GR.SEM || []; if (!L.length) return '';
+  const pend = L.filter(x => !x.enviado).length, vie = new Date().getDay() === 5;
+  return `<div class="tarjeta" style="border-left:5px solid #D9A441"><h3 style="margin-top:0">📋 Resumen semanal de tareas y material</h3>
+    <p class="ayuda">Semana del ${fLarga(L[0].desde)} al ${fLarga(L[0].hasta)}. Junta lo que reportaron todos los maestros. ${vie ? '<b>Hoy es viernes: envíale a cada familia su resumen.</b>' : 'Se envía el <b>viernes</b>; hasta entonces se va actualizando.'} Toca «Enviar», manda el mensaje en WhatsApp y regresa: queda marcado.</p>
+    <p><b>${L.length}</b> alumno${L.length === 1 ? '' : 's'} · <b>${pend}</b> por enviar</p>
+    ${L.map(x => `<div class="rep-fila" style="display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;align-items:center" id="sem-${esc(x.id)}">
+      <span><b>${esc(x.alumno)}</b> <small>· ${x.n} falta${x.n === 1 ? '' : 's'}${x.alerta ? ' · <b style="color:#B3261E">⚠ 3 o más: dale seguimiento</b>' : ''}${x.tel ? '' : ' · sin teléfono en el directorio'}</small>
+        <br><small>${esc(x.detalle || '')}</small>${x.enviado ? `<br><small style="color:#2E7D4F">✓ Enviado el ${fLarga(fLoc(x.enviado))}</small>` : ''}</span>
+      <span class="fila-btn" style="margin:0"><button type="button" class="btn ${x.enviado ? 'linea' : 'oro'} chico" data-sem="${esc(x.id)}">${x.enviado ? 'Reenviar' : '📲 Enviar'}</button></span></div>`).join('')}</div>`;
+}
+function ligarSemanal() {
+  vista.querySelectorAll('[data-sem]').forEach(b => b.addEventListener('click', async () => {
+    const x = GR.SEM.find(z => z.id === b.dataset.sem); if (!x) return;
+    const tel = String(x.tel || '').replace(/\D/g, '').slice(-10);
+    open(tel.length === 10 ? `https://wa.me/52${tel}?text=${encodeURIComponent(x.texto)}` : `https://wa.me/?text=${encodeURIComponent(x.texto)}`, '_blank', 'noopener');
+    if (x.enviado) return;
+    try { const t = new Date().toISOString(); await updateDoc(x.ref, { enviado: t }); x.enviado = t; miGrupo(false);
+      setTimeout(() => { const sig = GR.SEM.find(z => !z.enviado); if (sig) document.getElementById('sem-' + sig.id)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 200); }
+    catch (e) { console.error(e); aviso('Se abrió WhatsApp, pero no se pudo marcar como enviado. Revisa tu conexión.', true); }
+  }));
+}
 async function miGrupo(recargar = true) {
   if (recargar || !GR) {
     vista.innerHTML = `${cab()}<div class="tarjeta"><p class="cargando">Cargando los reportes de tu grupo…</p></div>`; ligarCab();
     try {
       const [a, b, c] = await Promise.all([getDocs(collection(db, 'buzon', token, 'grupo')), getDocs(collection(db, 'buzon', token, 'conc')), getDocs(collection(db, 'buzon', token, 'seg'))]);
-      GR = { L: a.docs.map(d => ({ ...d.data(), id: d.id })), C: b.docs.map(d => ({ ref: d.ref, ...d.data() })).sort((x, y) => (y.creado || '').localeCompare(x.creado || '')), S: c.docs.map(d => d.data()) };
+      GR = { L: a.docs.map(d => ({ ...d.data(), id: d.id })), C: b.docs.map(d => ({ ref: d.ref, ...d.data() })).sort((x, y) => (y.creado || '').localeCompare(x.creado || '')), S: c.docs.map(d => d.data()), SEM: [] };
+      try { GR.SEM = (await getDocs(collection(db, 'buzon', token, 'sem'))).docs.map(d => ({ ref: d.ref, id: d.id, ...d.data() })).sort((x, y) => (y.n || 0) - (x.n || 0) || (x.alumno || '').localeCompare(y.alumno || '', 'es')); } catch (e) { console.warn('resumen semanal', e); }
     } catch (e) { console.error(e); vista.innerHTML = `${cab()}<div class="tarjeta"><h2>Mi grupo</h2><p>${e.code === 'permission-denied' ? 'La Subdirección está terminando de activar esta sección. Intenta más tarde.' : 'No se pudieron cargar los reportes. Revisa tu conexión.'}</p></div>`; ligarCab(); return; }
   }
   const g = B.tutorDe, S = new Set(filtroConc ? filtroConc.ids || [] : []);
@@ -407,6 +492,7 @@ async function miGrupo(recargar = true) {
     <p class="ayuda">Como tutor ves todos los reportes de tu grupo, de cualquier maestro, con el detalle completo, y lo que ya hizo la escuela. Registra aquí lo que haces con cada alumno: le llega a la Subdirección.</p>
     <p><b>${GR.L.length}</b> reportes · <b>${pend}</b> pendientes · <b>${Object.keys(porAl).length}</b> alumno${Object.keys(porAl).length === 1 ? '' : 's'}${filtroConc ? ' (filtrado)' : ''}</p>
     ${L.length ? `<div class="fila-btn"><button type="button" class="btn oro" id="gr-desc">⬇️ Descargar los reportes del grupo (${L.length})</button></div>${AYUDA_DESC}` : ''}</div>
+  ${cajaSemanal()}
   ${GR.C.length ? `<div class="tarjeta"><h3 style="margin-top:0">Concentrados que te envió la Subdirección</h3>${GR.C.map((c, k) => `<div class="rep-fila" style="display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;align-items:center">
       <span><b>Del ${fLarga(c.d)} al ${fLarga(c.h)}</b> <small>· ${c.n} reporte${c.n === 1 ? '' : 's'} · ${fh(c.creado)}</small><br><small>${c.enterado ? `✓ Marcaste «Enterado» el ${fh(c.enterado)}` : '⏳ Falta que marques «Enterado»'}</small></span>
       <span class="fila-btn" style="margin:0"><button type="button" class="btn linea chico" data-cver="${k}">${filtroConc === c ? 'Ver todos' : 'Ver sus reportes'}</button>${c.enterado ? '' : `<button type="button" class="btn oro chico" data-cent="${k}">Enterado</button>`}</span></div>`).join('')}</div>` : ''}
@@ -423,7 +509,7 @@ async function miGrupo(recargar = true) {
         ${misPend(i.id).map(x => `<div class="tg-seg tg-mio">• ${fLarga(x.fecha)}: ${esc([...(x.acciones || []), x.nota].filter(Boolean).join('. '))} <small>(tú · enviado a la Subdirección)</small></div>`).join('')}
         <div class="fila-btn" style="margin-top:.4rem"><button type="button" class="btn oro chico" data-hice="${esc(i.id)}">Registrar lo que hice</button><button type="button" class="btn linea chico" data-gdesc="${esc(i.curp || i.alumno)}">⬇️ Descargar sus reportes</button></div>
         <div class="tg-form" id="tg-${esc(i.id)}" hidden></div></div>`).join('')}</details>`).join('') : '<p class="ayuda">Tu grupo no tiene reportes por ahora.</p>'}</div>`;
-  ligarCab();
+  ligarCab(); ligarSemanal();
   const ord = A => [...A].sort((a, b) => (a.fecha || '').localeCompare(b.fecha || ''));
   $('#gr-desc')?.addEventListener('click', () => imprimir(hojaReportes(ord(L), `Reportes de incidencias del grupo ${g[0]}.° «${g.slice(1)}»`)));
   vista.querySelectorAll('[data-gdesc]').forEach(b => b.addEventListener('click', () => { const I = ord(porAl[b.dataset.gdesc] || []); if (I.length) imprimir(hojaReportes(I, 'Reportes de incidencias del alumno', `${I[0].alumno} · ${I[0].grado}.° «${I[0].grupo}»`)); }));

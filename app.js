@@ -1647,7 +1647,7 @@ function panelDirectivo() {
   vista.querySelectorAll('[data-area]').forEach(b => b.addEventListener('click', () => { const a = b.dataset.area === 'cv'; if (a === cv) return; if (estado.pestana === 'reportes') soltarReporte(); estado.pestana = a ? 'cv-hoy' : 'tablero'; panelDirectivo(); }));
   vista.querySelectorAll('.pestanas button').forEach(b => b.addEventListener('click', () => { if (estado.pestana === 'reportes' && b.dataset.t !== 'reportes') soltarReporte(); if (b.dataset.t === 'cv-alumno') cvA.alumno = null; estado.pestana = b.dataset.t; panelDirectivo(); }));
   ({ tablero: () => tablero($('#panel')), revision: tabRevision, analisis: tabAnalisis, calendario: tabCalendario, responsables: () => vistaResponsables($('#panel')), alumnos: tabAlumnos, reportes: tabReportes, incidencias: tabIncidencias, maestros: tabMaestros, datos: tabDatos,
-    'cv-hoy': tabHoy, 'cv-alumno': tabAlumno, 'cv-seg': tabSeguimiento, 'cv-ind': tabIndicadores, 'cv-docs': tabDocs, 'cv-grupo': tabGrupo, 'cv-avisar': tabAvisar, 'cv-avisos': tabAvisos, 'cv-citas': tabCitas, 'cv-agenda': tabDirectorio, 'cv-personal': tabPersonal, 'cv-msj': tabMensajes, 'cv-links': tabLinks, 'cv-eia': tabResultadosEIA })[estado.pestana]();
+    'cv-hoy': tabHoy, 'cv-alumno': tabAlumno, 'cv-seg': tabSeguimiento, 'cv-ind': tabIndicadores, 'cv-docs': tabDocs, 'cv-grupo': tabGrupo, 'cv-avisar': tabAvisar, 'cv-avisos': tabAvisos, 'cv-cumpl': tabCumpl, 'cv-citas': tabCitas, 'cv-agenda': tabDirectorio, 'cv-personal': tabPersonal, 'cv-msj': tabMensajes, 'cv-links': tabLinks, 'cv-eia': tabResultadosEIA })[estado.pestana]();
   if (cv) vigilarSubnav(); else subObs?.disconnect();
   if (foco) { const f = $('#filtro-alumnos'); f.focus(); f.setSelectionRange(f.value.length, f.value.length); }
 }
@@ -2865,7 +2865,9 @@ async function cargarIncidencias() {
   const todo = [...s.docs.map(d => ({ id: d.id, ...d.data() })), ...deMaestros].sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '') || nomInc(a).localeCompare(nomInc(b), 'es'));
   // Los avisos a la familia (el alumno no cometió falta) van aparte: no cuentan como reportes.
   incA.avisos = todo.filter(i => i.clase === 'aviso');
-  incA.lista = todo.filter(i => i.clase !== 'aviso');
+  // Tareas y material (reporte rápido de los maestros): tampoco son reportes de conducta; van a su propia pestaña.
+  incA.cumpl = todo.filter(i => i.clase === 'cumplimiento');
+  incA.lista = todo.filter(i => i.clase !== 'aviso' && i.clase !== 'cumplimiento');
 }
 function chipsTipos(t) { return (t || []).map(x => `<span class="etiqueta" style="background:#EEE7F7;color:#4B2A7A">${esc(x)}</span>`).join(' '); }
 const colEst = { pendiente: 'pend', seguimiento: 'pend', atendido: 'ok' };
@@ -3705,7 +3707,7 @@ const CV_TABS = [['cv-hoy', 'Hoy'], ['cv-alumno', 'Alumnos'], ['cv-seg', 'Seguim
 // Sub-pestañas: Familias junta avisos, citas, agenda y mensajes; Tutores junta el semáforo por grupo y los links.
 const CV_SUB = {
   'cv-alumno': [['cv-alumno', 'Expediente'], ['incidencias', 'Incidencias'], ['reportes', 'Reporte general']],
-  'cv-avisar': [['cv-avisar', 'Por avisar'], ['cv-avisos', 'Avisos'], ['cv-citas', 'Citas'], ['cv-agenda', 'Agenda de papás'], ['cv-msj', 'Mensajes enviados']],
+  'cv-avisar': [['cv-avisar', 'Por avisar'], ['cv-cumpl', 'Tareas y material'], ['cv-avisos', 'Avisos'], ['cv-citas', 'Citas'], ['cv-agenda', 'Agenda de papás'], ['cv-msj', 'Mensajes enviados']],
   'cv-personal': [['cv-personal', 'Fichas'], ['cv-grupo', 'Tutores por grupo'], ['cv-links', 'Links del personal']],
   'cv-docs': [['cv-docs', 'Documentos'], ['cv-ind', 'Indicadores'], ['cv-eia', 'Resultados EIA']] };
 const padreCV = t => (Object.entries(CV_SUB).find(([, l]) => l.some(([k]) => k === t)) || [t])[0];
@@ -4650,6 +4652,14 @@ const REGLA_BUZON2 = `    // Links personales del personal (reportes) y de los t
         allow update: if get(/databases/$(database)/documents/buzon/$(token)).data.activo == true
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['enterado']);
       }
+      // Resumen semanal de tareas y material para el tutor (con el teléfono de cada familia de su grupo):
+      // lo escribe la Subdirección; el tutor solo puede marcarlo como enviado.
+      match /sem/{id} {
+        allow read: if esDirectivo() || get(/databases/$(database)/documents/buzon/$(token)).data.activo == true;
+        allow write: if esDirectivo();
+        allow update: if get(/databases/$(database)/documents/buzon/$(token)).data.activo == true
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['enviado']);
+      }
     }
     match /{ruta=**}/inc/{id} {
       allow read: if esDirectivo();
@@ -4701,6 +4711,8 @@ async function syncTutores(forzar = false) {
         if (M.get(i.id) !== e.h) { await setDoc(doc(db, 'buzon', lk.id, 'grupo', i.id), e); M.set(i.id, e.h); } }
       for (const id of [...M.keys()]) if (!vivos.has(id)) { await deleteDoc(doc(db, 'buzon', lk.id, 'grupo', id)); M.delete(id); }
     }
+    // 3) Resumen semanal de tareas y material de cada alumno del grupo, con el teléfono de su familia, para que el tutor lo envíe.
+    try { await publicarSemanal(porG); } catch (e) { console.warn('resumen semanal', e); tutA.semError = e; }
     tutA.error = null;
   } catch (e) { console.warn('tutores', e); tutA.error = e; }
   finally { tutA.corriendo = false; }
@@ -4709,6 +4721,91 @@ async function syncTutores(forzar = false) {
 }
 // Revisa cada minuto y medio lo que escriben tutores y maestros en su link, mientras la plataforma esté abierta.
 setInterval(() => { if (document.visibilityState === 'visible' && incA.lista && esCV(estado.pestana)) syncTutores(); }, 90000);
+/* ---------- Tareas y material (reporte rápido de los maestros) ---------- */
+const FALTAS_TX = { tarea: 'no entregó la tarea', material: 'no trajo material', libro: 'no trajo libro o cuaderno', trabajo: 'no trabajó en clase', uniforme: 'no traía uniforme' };
+const DIAS_SEMX = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+const diaTx = iso => { const d = fISO(iso); return `${DIAS_SEMX[d.getDay()]} ${d.getDate()}`; };
+function semanaCumpl(iso = hoyISO()) { const d = fISO(iso), w = d.getDay(), lun = sumarDias(iso, w === 0 ? -6 : 1 - w); return { desde: lun, hasta: sumarDias(lun, 4) }; }
+const cumplSemana = (sem = semanaCumpl()) => (incA.cumpl || []).filter(i => i.fecha >= sem.desde && i.fecha <= sumarDias(sem.hasta, 2));
+// Un solo resumen por alumno con todas las materias; nunca menciona a otros alumnos.
+function resumenesSemana(g, sem = semanaCumpl()) {
+  const porAl = {};
+  cumplSemana(sem).filter(i => grpInc(i) === g).forEach(i => (porAl[i.curp || nomInc(i)] ||= []).push(i));
+  return Object.entries(porAl).map(([curp, I]) => {
+    const porMat = {}; I.forEach(i => { const k = i.asignatura || 'Clase'; (porMat[k] ||= []).push(i); });
+    const lineas = Object.entries(porMat).sort((a, b) => a[0].localeCompare(b[0], 'es')).map(([m, L]) => {
+      const porF = {}; L.forEach(i => (i.faltas || []).forEach(f => (porF[f] ||= []).push(i)));
+      return `• ${m}: ` + Object.entries(porF).map(([f, X]) => `${FALTAS_TX[f] || f} (${[...new Set(X.sort((a, b) => a.fecha.localeCompare(b.fecha)).map(x => diaTx(x.fecha) + (x.nota ? `, ${x.nota}` : '')))].join('; ')})`).join('; ') + '.';
+    });
+    const n = I.reduce((a, i) => a + (i.faltas || []).length, 0);
+    return { curp, alumno: titulo(nomInc(I[0])), n, alerta: n >= 3, lineas, detalle: Object.keys(porMat).join(', ') };
+  }).sort((a, b) => b.n - a.n || a.alumno.localeCompare(b.alumno, 'es'));
+}
+const rangoSemC = sem => { const a = fISO(sem.desde), b = fISO(sem.hasta); return a.getMonth() === b.getMonth() ? `del ${a.getDate()} al ${fCorta(sem.hasta).replace(/ de \d{4}$/, '')}` : `del ${fCorta(sem.desde).replace(/ de \d{4}$/, '')} al ${fCorta(sem.hasta).replace(/ de \d{4}$/, '')}`; };
+function textoSemanal(r, g, sem, firma) {
+  return `Estimada familia de *${r.alumno}* (${g[0]}.° ${g.slice(1)}):\nLe compartimos el resumen de tareas y material de esta semana, ${rangoSemC(sem)}:\n\n${r.lineas.join('\n')}\n\nLe pedimos platicar con su hijo(a) y apoyarlo para ponerse al corriente. Si tiene alguna duda, puede responder este mensaje.\n\nAtentamente,\n${firma}`;
+}
+function textoGrupoPapas(I) {
+  const i = I[0], g = grpInc(i), fa = (i.faltas || []).map(f => FALTAS_TX[f] || f), quienes = I.length >= (i.totalGrupo || 99) * 0.5 ? 'la mayoría de los alumnos' : 'varios alumnos';
+  return `Buenas tardes, padres de familia de ${g[0]}.° ${g.slice(1)}.\nHoy en ${i.asignatura || 'clase'}, ${quienes} ${fa.join(' y ')}${i.nota ? ` (${i.nota})` : ''}.\nLes pedimos revisar con sus hijos sus tareas y su material para la próxima clase. Si su hijo(a) estuvo en este caso, recibirá su resumen personal el viernes.\nGracias por su apoyo.\nSubdirección · EST 17 Vespertino`;
+}
+async function publicarSemanal(porG) {
+  if (!incA.cumpl) return;
+  if (!contA.mapa) { try { await cargarContactos(); } catch { contA.mapa = {}; } }
+  const sem = semanaCumpl(); tutA.sem ||= {};
+  for (const [g, lk] of Object.entries(porG)) {
+    if (!tutA.sem[g]) { const ex = await getDocs(collection(db, 'buzon', lk.id, 'sem')); tutA.sem[g] = new Map(ex.docs.map(d => [d.id, d.data()])); }
+    const M = tutA.sem[g], vivos = new Set(), firma = `${titulo(lk.maestro)}, tutor(a) del grupo ${g[0]}.° ${g.slice(1)}`;
+    for (const r of resumenesSemana(g, sem)) {
+      const id = String(r.curp).replace(/[^A-Za-z0-9]/g, '').slice(0, 30) || nuevoToken().slice(0, 12); vivos.add(id);
+      const c = contA.mapa[r.curp], texto = textoSemanal(r, g, sem, firma), prev = M.get(id);
+      const x = { alumno: r.alumno, n: r.n, alerta: r.alerta, detalle: r.detalle, texto, tel: telOk(c) ? soloDig(c.tel) : '', desde: sem.desde, hasta: sem.hasta,
+        enviado: prev && prev.desde === sem.desde && prev.texto === texto ? prev.enviado || '' : '' };
+      if (!prev || prev.texto !== x.texto || prev.tel !== x.tel || prev.desde !== x.desde) { await setDoc(doc(db, 'buzon', lk.id, 'sem', id), x); M.set(id, x); }
+    }
+    for (const id of [...M.keys()]) if (!vivos.has(id)) { await deleteDoc(doc(db, 'buzon', lk.id, 'sem', id)); M.delete(id); }
+  }
+}
+function tabCumpl() {
+  if (!cvCargar('cv-cumpl')) return;
+  const hoy = hoyISO(), sem = semanaCumpl(), C = incA.cumpl || [];
+  const lotes = {}; C.forEach(i => (lotes[i.lote || i.id] ||= []).push(i));
+  const LH = Object.values(lotes).filter(I => I[0].fecha >= sumarDias(hoy, -2)).sort((a, b) => (b[0].creadoISO || '').localeCompare(a[0].creadoISO || ''));
+  const urg = C.filter(i => i.urgente && !i.avisoFam);
+  const grupos = [...new Set(cumplSemana(sem).map(grpInc))].sort();
+  const p = $('#panel');
+  p.innerHTML = `<div class="tarjeta"><h2>⚡ Tareas y material</h2>
+    <p class="ayuda">Lo que reportan los maestros con «Tareas y material» en su link. A cada alumno le queda su propio registro. <b>Cada viernes, el tutor de cada grupo envía a cada familia un solo resumen</b> de la semana desde su link; los urgentes los avisas tú el mismo día. Al grupo de papás va un mensaje general <b>sin nombres</b>.</p></div>
+  <div class="tarjeta"><h3 style="margin-top:0">🔴 Avisar hoy (urgentes) · ${urg.length}</h3>${urg.length ? urg.map(i => `<div class="rep-fila" style="display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;align-items:center"><span><b>${esc(titulo(nomInc(i)))}</b> <small>· ${gNomInc(grpInc(i))} · ${esc(i.asignatura || '')} · ${(i.faltas || []).map(f => FALTAS_TX[f] || f).join(', ')}${i.nota ? ` (${esc(i.nota)})` : ''} · ${fCorta(i.fecha)} · ${esc(i.reporta || '')}</small></span><button type="button" class="btn oro chico" data-cu-av="${esc(i.id)}">📲 Avisar a la familia</button></div>`).join('') : '<p class="vacio">✅ No hay urgentes por avisar.</p>'}</div>
+  <div class="tarjeta"><h3 style="margin-top:0">📅 Reportes de los últimos días</h3>${LH.length ? LH.map(I => `<div class="rep-fila" style="display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;align-items:center"><span><b>${fCorta(I[0].fecha)}</b> · ${gNomInc(grpInc(I[0]))} · ${esc(I[0].asignatura || '')} <small>· ${esc(I[0].reporta || '')} · ${(I[0].faltas || []).map(f => FALTAS_TX[f] || f).join(', ')}${I[0].nota ? ` (${esc(I[0].nota)})` : ''}</small><br><small><b>${I.length}</b>${I[0].totalGrupo ? ` de ${I[0].totalGrupo}` : ''} alumno${I.length === 1 ? '' : 's'}${I[0].urgente ? ' · urgente' : ''}</small></span><button type="button" class="btn linea chico" data-cu-gr="${esc(I[0].lote || I[0].id)}">📢 Mensaje general al grupo de papás</button></div>`).join('') : '<p class="vacio">Sin reportes en los últimos días.</p>'}</div>
+  <div class="tarjeta"><h3 style="margin-top:0">📋 Resumen semanal por grupo</h3><p class="ayuda">Semana del ${fCorta(sem.desde)} al ${fCorta(sem.hasta)}. Se publica solo en el link de cada tutor mientras tengas la plataforma abierta, y se va actualizando. Si un grupo no tiene tutor con link, envíalo tú.</p>
+    <div class="fila-btn"><button type="button" class="btn linea chico" id="cu-pub">Actualizar ahora en los links de los tutores</button></div>
+    ${grupos.length ? grupos.map(g => { const R = resumenesSemana(g, sem), lk = linkTutor(g), M = tutA.sem?.[g], env = M ? R.filter(r => [...M.values()].some(x => x.alumno === r.alumno && x.enviado)).length : 0;
+      return `<div class="rep-fila" style="display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;align-items:center"><span><b>${gNomInc(g)}</b> <small>· ${R.length} alumno${R.length === 1 ? '' : 's'} · ${R.filter(r => r.alerta).length} con 3 o más</small><br><small>${lk ? `Tutor(a): ${esc(titulo(lk.maestro))} · enviados ${env} de ${R.length}` : '⚠ Sin tutor con link: envíalo tú'}</small></span><button type="button" class="btn ${lk ? 'linea' : 'oro'} chico" data-cu-sem="${g}">Ver y enviar yo</button></div>`; }).join('') : '<p class="vacio">Esta semana no hay reportes de tareas o material.</p>'}</div>`;
+  const aqui = () => { if (estado.pestana === 'cv-cumpl') tabCumpl(); };
+  p.querySelectorAll('[data-cu-gr]').forEach(b => b.addEventListener('click', () => { const I = lotes[b.dataset.cuGr]; if (I) open('https://wa.me/?text=' + encodeURIComponent(textoGrupoPapas(I)), '_blank', 'noopener'); }));
+  p.querySelectorAll('[data-cu-av]').forEach(b => b.addEventListener('click', async () => {
+    const i = C.find(z => z.id === b.dataset.cuAv); if (!i) return; const c = i.curp ? contA.mapa[i.curp] : null;
+    const txt = `Estimada familia de *${titulo(nomInc(i))}* (${gNomInc(grpInc(i))}):\nLe informamos que hoy, en ${i.asignatura || 'clase'}, su hijo(a) ${(i.faltas || []).map(f => FALTAS_TX[f] || f).join(' y ')}${i.nota ? ` (${i.nota})` : ''}.\nLe pedimos platicarlo con él (ella) y apoyarlo para la próxima clase.\n\nAtentamente,\n${estado.config?.subdirector || 'Subdirección'}`;
+    await enviarCanal(canalPref(c), c, txt);
+    try { const t = new Date().toISOString(); await updateDoc(refInc(i), { avisoFam: t }); i.avisoFam = t; await registrarMsg(i.curp, { tipo: 'reporte', canal: canalPref(c), txt, inc: [i.id], alumno: titulo(nomInc(i)), g: grpInc(i), resumen: 'Tareas y material' }); } catch (e) { console.warn(e); }
+    aqui();
+  }));
+  $('#cu-pub').addEventListener('click', async e => { e.target.disabled = true; e.target.textContent = 'Actualizando…'; await syncTutores(true); aviso(tutA.semError ? 'No se pudo publicar en los links de los tutores: falta el permiso en las reglas de Firebase.' : 'Listo: los tutores ya tienen el resumen actualizado.', !!tutA.semError); aqui(); });
+  p.querySelectorAll('[data-cu-sem]').forEach(b => b.addEventListener('click', () => colaSemanal(b.dataset.cuSem)));
+}
+function colaSemanal(g) {
+  const sem = semanaCumpl(), R = resumenesSemana(g, sem), firma = `${estado.config?.subdirector || 'Subdirección'}, Subdirección`, env = new Set();
+  const pinta = () => abrirModal(`Resumen semanal · ${gNomInc(g)}`, `<p class="ayuda">Toca «Enviar», manda el mensaje en WhatsApp y regresa para el siguiente. Cada familia solo ve lo de su hijo(a).</p>
+    ${R.map((r, k) => `<div class="rep-fila" style="display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;align-items:center"><span><b>${esc(r.alumno)}</b> <small>· ${r.n} falta${r.n === 1 ? '' : 's'}${r.alerta ? ' · ⚠ 3 o más' : ''}</small><br><small>${esc(r.lineas.join(' '))}</small></span><button type="button" class="btn ${env.has(k) ? 'linea' : 'oro'} chico" data-cs="${k}">${env.has(k) ? '✓ Enviado' : '📲 Enviar'}</button></div>`).join('')}`);
+  pinta();
+  const ligar = () => document.querySelectorAll('#modal-cuerpo [data-cs]').forEach(b => b.addEventListener('click', async () => {
+    const r = R[+b.dataset.cs], c = contA.mapa?.[r.curp], txt = textoSemanal(r, g, sem, firma);
+    await enviarCanal(canalPref(c), c, txt); env.add(+b.dataset.cs);
+    try { await registrarMsg(r.curp, { tipo: 'reporte', canal: canalPref(c), txt, alumno: r.alumno, g, resumen: 'Resumen semanal de tareas y material' }); } catch (e) { console.warn(e); }
+    pinta(); ligar(); }));
+  ligar();
+}
 function avisoReglasTutor() {
   return `<div class="tarjeta" style="border-left:5px solid var(--rojo)"><h2>Falta un paso en Firebase</h2>
     <p>Para que los tutores vean los reportes de su grupo en su link y registren su seguimiento, hay que cambiar un bloque de las reglas (solo una vez):</p>
@@ -4966,7 +5063,7 @@ const iniciales = n => String(n || '').split(/\s+/).filter(w => w && !PARTICULAS
 function sinOtrosAlumnos(texto, curp) {
   if (!texto) return '';
   // El propio alumno también queda con iniciales; los demás, como «un(a) compañero(a)».
-  const pal = texto.split(/(\s+)/), sets = (estado.alumnos || []).filter(a => a.nombre).map(a => Object.assign(new Set(normal(a.nombre).split(/\s+/).filter(w => !PARTICULAS.has(w))), { propio: a.curp === curp, ini: iniciales(a.nombre) }));
+  const pal = texto.split(/(\s+)/), sets = (estado.alumnos || []).map(a => [a, a.nombre || nombreCompleto(a)]).filter(([, n]) => n).map(([a, n]) => Object.assign(new Set(normal(n).split(/\s+/).filter(w => !PARTICULAS.has(w))), { propio: a.curp === curp, ini: iniciales(n) }));
   const limpia = w => normal(w).replace(/[^a-zñü]/g, '');
   const out = []; let k = 0;
   while (k < pal.length) {
