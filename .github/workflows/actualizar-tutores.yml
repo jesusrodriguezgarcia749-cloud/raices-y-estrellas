@@ -1,0 +1,28 @@
+# Actualización automática de los links de los tutores (cada hora, de 6 de la mañana a medianoche, hora de Campeche):
+# pasa al reporte lo que registran tutores y maestros, copia los reportes de cada grupo al link de su tutor
+# y publica el resumen semanal de tareas y material. Hace lo mismo que el panel cuando está abierto.
+# Usa el secreto FIREBASE_SERVICE_ACCOUNT (el mismo de la publicación en Firebase Hosting); sin él, no hace nada.
+name: Actualizar links de tutores
+on:
+  schedule:
+    - cron: '17 12-23,0-6 * * *'
+  workflow_dispatch:
+concurrency:
+  group: actualizar-tutores
+  cancel-in-progress: false
+jobs:
+  actualizar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      TZ: America/Mexico_City
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Instalar
+        run: npm install --no-save --no-audit --no-fund firebase-admin@12 acorn@8
+      - name: Actualizar
+        run: node herramientas/sync-tutores.mjs
