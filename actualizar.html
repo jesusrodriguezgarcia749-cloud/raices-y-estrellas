@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Actualizando… · EST 17</title>
+<style>body{font-family:system-ui,sans-serif;background:#F6F1E7;color:#1D2A44;display:grid;place-items:center;min-height:100vh;margin:0;text-align:center;padding:1.5rem}h1{font-size:1.3rem}</style>
+</head>
+<body>
+<div><h1>Actualizando la página…</h1><p id="m">Borrando la copia vieja guardada en este teléfono. Espera unos segundos.</p></div>
+<script>
+// Borra la copia guardada en el teléfono (service worker y cachés) y abre la versión nueva del link.
+// Uso: actualizar.html?t=CLAVE  (abre reportar.html?t=CLAVE) · actualizar.html?r=CLAVE (abre reporte.html?r=CLAVE)
+(async () => {
+  try { if ('serviceWorker' in navigator) for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); } catch (e) {}
+  try { if (window.caches) for (const k of await caches.keys()) await caches.delete(k); } catch (e) {}
+  const q = new URLSearchParams(location.search), destino = q.get('r') ? 'reporte.html' : q.get('t') ? 'reportar.html' : 'app.html';
+  document.getElementById('m').textContent = 'Listo. Abriendo la versión nueva…';
+  setTimeout(() => location.replace(destino + location.search + (location.search ? '&' : '?') + 'n=' + Date.now()), 600);
+})();
+</script>
+</body>
+</html>
