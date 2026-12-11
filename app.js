@@ -2832,7 +2832,7 @@ const enteradoInc = i => anotInc(i).some(a => a.enterado);
 // Lo que pueden ver los maestros: nunca de un confidencial y solo las anotaciones marcadas para ellos.
 const segDocentes = i => esConf(i) ? [] : anotInc(i).filter(a => a.docentes !== false && (a.que || a.enterado));
 // Cada anotación dice quién la escribió: «Escribió: Simón Perera Dzul, docente de Historia».
-const anotTxt = (a, conEnt = true) => `${a.fecha ? fTab(a.fecha) + ': ' : ''}${a.que || 'Atención'}${a.quien ? ` (${a.quien})` : ''}${conEnt && a.enterado ? `. Enterado: ${a.enterado}` : ''}${a.autor ? `. Escribió: ${a.autor}${a.rol ? `, ${a.rol}` : ''}` : ''}`;
+const anotTxt = (a, conEnt = true) => `${a.fecha ? fTab(a.fecha) + ': ' : ''}${a.que || 'Atención'}${a.quien ? ` (${a.quien})` : ''}${conEnt && a.enterado ? `. Enterado: ${a.enterado}` : ''}${a.firmas?.length ? `. ✍️ Firmó: ${a.firmas.map(f => f.quien).filter(Boolean).join(', ') || 'el familiar'}` : ''}${a.autor ? `. Escribió: ${a.autor}${a.rol ? `, ${a.rol}` : ''}` : ''}`;
 const segHtml = (i, lista = anotInc(i)) => `<b>${estTxt(i)}</b>${lista.map(a => `<br>• ${esc(anotTxt(a))}`).join('')}`;
 const segInc = i => segHtml(i);
 const fTab = f => f ? `${+f.slice(8, 10)}/${+f.slice(5, 7)}/${f.slice(2, 4)}` : '—';
@@ -3185,12 +3185,13 @@ function formAtencion(i, alVolver = null) {
   const pintar = () => {
     $('#modal-cuerpo').innerHTML = `<p><b>${esc(nomInc(i))}</b> · ${fCorta(i.fecha)}${esConf(i) ? ' · 🔒 confidencial' : ''}<br><small>${esc(i.hechos || '')}</small></p>
     <h3 style="margin:.6rem 0 .3rem">Historial de seguimiento</h3>
-    ${S.length ? S.map((a, k) => `<div class="rep-fila" style="display:flex;justify-content:space-between;gap:.5rem;align-items:flex-start"><span>${esc(anotTxt(a))}${a.docentes === false ? ' <small class="ayuda">(solo Subdirección)</small>' : ''}</span><button type="button" class="btn linea chico" data-sx="${k}" aria-label="Quitar anotación">Quitar</button></div>`).join('') : '<p class="ayuda">Todavía no hay anotaciones.</p>'}
+    ${S.length ? S.map((a, k) => `<div class="rep-fila" style="display:flex;justify-content:space-between;gap:.5rem;align-items:flex-start"><span>${esc(anotTxt(a))}${a.docentes === false ? ' <small class="ayuda">(solo Subdirección)</small>' : ''}${a.firmas?.length ? ` <button type="button" class="btn-texto" data-vfir="${k}" style="color:var(--corteza)">ver firma</button><span class="firmas-fila" id="vfir-${k}" hidden>${verFirmasHtml(i.curp, a.firmas)}</span>` : ''}</span><button type="button" class="btn linea chico" data-sx="${k}" aria-label="Quitar anotación">Quitar</button></div>`).join('') : '<p class="ayuda">Todavía no hay anotaciones.</p>'}
     <h3 style="margin:.9rem 0 .3rem">Agregar anotación</h3>
     <div class="rp-nums"><div class="campo"><label for="fa-fecha">Fecha</label><input id="fa-fecha" type="date" value="${hoyISO()}"></div>
       <div class="campo"><label for="fa-quien">Quién atendió</label><input id="fa-quien" value="${esc(S.length ? S[S.length - 1].quien : '')}" placeholder="Por ejemplo: Director, subdirector y tutora"></div></div>
     <div class="campo"><label for="fa-acc">Qué se hizo o qué se acordó</label><textarea id="fa-acc" rows="3" placeholder="Por ejemplo: vino la mamá; acuerdo: revisará la libreta todos los días y regresa en dos semanas."></textarea></div>
     <div class="campo"><label for="fa-ent">Familiar enterado (nombre)</label><input id="fa-ent" placeholder="Por ejemplo: Sra. Leydi Cu Sánchez (mamá)"></div>
+    ${padFirma('fa-ff', 'Firma del familiar enterado (opcional)', 'Si el familiar está contigo, que firme con el dedo. Queda en el expediente como constancia de que se enteró.')}
     <label class="check"><input type="checkbox" id="fa-doc" ${esConf(i) ? 'disabled' : 'checked'}> Que los maestros vean esta anotación en el concentrado${esConf(i) ? ' <span class="ayuda">(no aplica: el reporte es confidencial)</span>' : ''}</label>
     <div class="campo"><label for="fa-est">¿Cómo queda el reporte?</label><select id="fa-est">${Object.entries(ESTADOS_INC).map(([k, v]) => `<option value="${k}" ${estInc(i) === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
       <p class="ayuda">«En seguimiento»: ya se atendió, pero falta algo (una cita, revisar un acuerdo). «Atendido»: el caso queda cerrado.</p></div>
@@ -3198,10 +3199,16 @@ function formAtencion(i, alVolver = null) {
     <p id="fa-err" class="error" role="alert"></p>
     <div class="fila-btn"><button type="button" class="btn oro" id="fa-ok">Guardar</button></div>`;
     document.querySelectorAll('[data-sx]').forEach(b => b.addEventListener('click', () => { if (confirm('¿Quitar esta anotación?')) { S.splice(+b.dataset.sx, 1); pintar(); } }));
+    document.querySelectorAll('[data-vfir]').forEach(b => b.addEventListener('click', async () => { const k = +b.dataset.vfir, z = $(`#vfir-${k}`);
+      if (z.hidden && !contA.mapa) { try { await cargarContactos(); } catch (er) { console.warn(er); } }
+      z.innerHTML = verFirmasHtml(i.curp, S[k].firmas) || '<small class="ayuda">No se encontró la imagen de la firma.</small>'; z.hidden = !z.hidden; b.textContent = z.hidden ? 'ver firma' : 'ocultar firma'; }));
+    activarFirmas($('#modal-cuerpo'));
     $('#fa-est').addEventListener('change', e => { if ($('#fa-cita') && e.target.value === 'atendido') $('#fa-cita').checked = true; });
     $('#fa-ok').addEventListener('click', async e => {
       const que = $('#fa-acc').value.trim(), ent = $('#fa-ent').value.trim(), est = $('#fa-est').value;
       const nueva = que || ent ? { fecha: $('#fa-fecha').value || hoyISO(), quien: $('#fa-quien').value.trim(), que, enterado: ent, docentes: !esConf(i) && $('#fa-doc').checked, autor: estado.config?.subdirector || 'Subdirección', rol: estado.config?.subdirector ? 'Subdirección' : '' } : null;
+      const pngFam = leerFirma('fa-ff');
+      if (pngFam && !ent) { $('#fa-err').textContent = 'Escribe el nombre del familiar que firmó.'; return; }
       const seg = nueva ? [...S, nueva] : S;
       if (est !== 'pendiente' && !seg.length) { $('#fa-err').textContent = 'Escribe qué se hizo antes de marcarlo como atendido o en seguimiento.'; return; }
       const ult = seg[seg.length - 1] || {};
@@ -3212,6 +3219,7 @@ function formAtencion(i, alVolver = null) {
       const err = $('#fa-err'); err.textContent = ''; e.target.disabled = true; e.target.textContent = 'Guardando…';
       try {
         // Si no hay internet, Firebase se queda esperando: a los 20 segundos se avisa en lugar de dejar el botón trabado.
+        if (pngFam && nueva) nueva.firmas = await Promise.race([guardarFirmas(i.curp, [{ png: pngFam, quien: ent, rol: 'Familiar' }], i.id), new Promise((_, no) => setTimeout(() => no(Object.assign(new Error('tardó'), { code: 'tardo' })), 20000))]);
         await Promise.race([updateDoc(refInc(i), { estado: est, seg, atendidoPor: ult.quien || '', fechaAtencion: ult.fecha || '', acciones: seg.map(a => a.que).filter(Boolean).join(' / '), enterado: seg.map(a => a.enterado).filter(Boolean).join(' / '), ...extra }),
           new Promise((_, no) => setTimeout(() => no(Object.assign(new Error('tardó'), { code: 'tardo' })), 20000))]);
         bitacora('seguimiento de incidencia', `${nomInc(i)}: ${ESTADOS_INC[est]}`); cerrarModal(); await trasGuardarInc(alVolver); aviso('Seguimiento guardado.');
@@ -5093,6 +5101,45 @@ async function enviarCitatorio(i, alVolver) {
     catch (e) { cerrarModal(); errorInc(e); }
   }));
 }
+/* ---------- Firma digital con el dedo (en el celular del directivo, frente al familiar) ----------
+   La imagen de la firma se guarda en el directorio de papás (contactos/{curp}.firmas), que solo lee la
+   cuenta directiva; en el reporte queda solo la referencia (id y quién firmó). Si el alumno no está ligado
+   a la lista, la imagen va dentro de la referencia. Es constancia de que el familiar estuvo y quedó
+   enterado; no es una firma electrónica oficial (e.firma). */
+const padFirma = (k, etiqueta, ayuda = 'Que firme con el dedo dentro del recuadro.') => `<div class="campo firma-campo"><label>${etiqueta}</label>
+  <div class="firma-caja"><canvas class="firma-pad" data-firma="${k}" width="720" height="260" aria-label="${esc(etiqueta)}"></canvas><span class="firma-guia">Firme aquí</span></div>
+  <div class="fila-btn" style="margin-top:.2rem"><button type="button" class="btn-texto" data-fborra="${k}" style="color:var(--corteza)">Borrar firma</button></div><p class="ayuda">${ayuda}</p></div>`;
+function activarFirmas(raiz = document) {
+  raiz.querySelectorAll('canvas[data-firma]').forEach(cv => {
+    if (cv.dataset.listo) return; cv.dataset.listo = '1';
+    const ctx = cv.getContext('2d'); let on = false, last = null;
+    const pt = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
+    const pinta = () => { ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = ctx.fillStyle = '#10204a'; };
+    cv.addEventListener('pointerdown', e => { e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch {} on = true; last = pt(e); pinta(); ctx.beginPath(); ctx.arc(last[0], last[1], 2.5, 0, 7); ctx.fill(); cv.parentElement.classList.add('firmada'); });
+    cv.addEventListener('pointermove', e => { if (!on) return; e.preventDefault(); const p = pt(e); pinta(); ctx.beginPath(); ctx.moveTo(last[0], last[1]); ctx.lineTo(p[0], p[1]); ctx.stroke(); cv.dataset.largo = (+cv.dataset.largo || 0) + Math.hypot(p[0] - last[0], p[1] - last[1]); last = p; });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => cv.addEventListener(t, () => { on = false; }));
+  });
+  raiz.querySelectorAll('[data-fborra]').forEach(b => b.addEventListener('click', () => { const cv = raiz.querySelector(`canvas[data-firma="${b.dataset.fborra}"]`); if (!cv) return; cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); cv.dataset.largo = 0; cv.parentElement.classList.remove('firmada'); }));
+}
+// PNG reducido (360 × 130) o '' si no firmaron (un punto o una rayita no cuentan como firma).
+function leerFirma(k) {
+  const cv = document.querySelector(`canvas[data-firma="${k}"]`);
+  if (!cv || (+cv.dataset.largo || 0) < 60) return '';
+  const o = document.createElement('canvas'); o.width = 360; o.height = 130; o.getContext('2d').drawImage(cv, 0, 0, 360, 130);
+  return o.toDataURL('image/png');
+}
+async function guardarFirmas(curp, lista, incId) {
+  const t = new Date().toISOString(), refs = lista.map((f, n) => ({ id: `${Date.now().toString(36)}${n}`, quien: f.quien || '', rol: f.rol || '', fecha: hoyISO(), t, ...(curp ? {} : { png: f.png }) }));
+  if (curp && refs.length) {
+    const firmas = Object.fromEntries(refs.map((r, n) => [r.id, { png: lista[n].png, quien: r.quien, rol: r.rol, fecha: r.fecha, t, inc: incId || '' }]));
+    await setDoc(doc(db, 'contactos', curp), { firmas }, { merge: true });
+    if (contA.mapa) { const c = contA.mapa[curp] ||= {}; c.firmas = { ...(c.firmas || {}), ...firmas }; }
+  }
+  return refs;
+}
+const pngFirma = (curp, ref) => !ref ? '' : ref.png || contA.mapa?.[curp]?.firmas?.[ref.id]?.png || '';
+const miFirma = { get: () => { try { return localStorage.getItem('rye-mi-firma') || ''; } catch { return ''; } }, set: p => { try { localStorage.setItem('rye-mi-firma', p); } catch {} } };
+const verFirmasHtml = (curp, refs) => (refs || []).map(r => { const p = pngFirma(curp, r); return p ? `<figure class="firma-ver"><img src="${p}" alt="Firma de ${esc(r.quien)}"><figcaption>${esc(r.quien)}${r.rol ? ` · ${esc(r.rol)}` : ''} · ${fCorta(r.fecha)}</figcaption></figure>` : ''; }).join('');
 // Nueva cita (desde la Subdirección) o resultado de la cita.
 // Minuta de acuerdos de la reunión con la familia: se imprime en carta para firmar y se le manda copia a la familia.
 const acuerdosTxt = mi => [['El alumno', mi.acAlumno], ['La familia', mi.acFamilia], ['La escuela', mi.acEscuela]].filter(([, L]) => L?.length).map(([q, L]) => `${q} se compromete a: ${L.join('; ')}.`).join(' ') + (mi.revision ? ` Revisión: ${fCorta(mi.revision)}.` : '');
@@ -5100,7 +5147,7 @@ function textoMinuta(i) {
   const mi = i.cita.minuta, g = grpInc(i), sec = (q, L) => L?.length ? `\n\n*${q}:*\n${L.map((x, k) => `${k + 1}. ${x}`).join('\n')}` : '';
   return `*Escuela Secundaria Técnica N.° 17 · Turno Vespertino*\n*Minuta de acuerdos*\n\nAlumno(a): ${iniciales(nomInc(i))}, ${g[0]}.° ${g.slice(1)}\nFecha: ${fechaLarga(fISO(mi.fecha))}\nAsistieron: ${mi.familia}${mi.alumno ? ', el alumno(a)' : ''} y, por la escuela, ${mi.presentes}.\nMotivo: ${i.cita.motivo || (i.tipos || []).join(', ') || 'seguimiento de un reporte'}.` +
     sec('El alumno se compromete a', mi.acAlumno) + sec('La familia se compromete a', mi.acFamilia) + sec('La escuela se compromete a', mi.acEscuela) +
-    (mi.revision ? `\n\nRevisaremos estos acuerdos el ${fechaLarga(fISO(mi.revision))}.` : '') + `\n\nGracias por su asistencia y su apoyo.\n${estado.config?.subdirector || 'Subdirección'}`;
+    (mi.revision ? `\n\nRevisaremos estos acuerdos el ${fechaLarga(fISO(mi.revision))}.` : '') + (notaFirmas(i) ? `\n\n✍️ ${notaFirmas(i)}` : '') + `\n\nGracias por su asistencia y su apoyo.\n${estado.config?.subdirector || 'Subdirección'}`;
 }
 // Membrete oficial para documentos que firma la familia (minuta): escudo, datos de la escuela, domicilio y folio.
 function membreteOficial(folio, logo = 'logo-escuela.jpg') {
@@ -5144,9 +5191,10 @@ function htmlMinuta(i, logo) {
   const b = t => `<b>${esc(t)}</b>`;
   const punto = (lab, L) => L?.length ? L.map(x => `<li style="margin:0 0 7pt"><b>${lab}:</b> ${esc(x.replace(/\.?$/, '.'))}</li>`).join('') : '';
   const motivo = (i.tipos || []).length ? `la situación de ${i.tipos.join(', ').toLowerCase()}` : 'la conducta';
-  const firma = (nom, cargo) => `<td width="50%" style="width:50%;padding:0 12pt;text-align:center;vertical-align:bottom;border:none"><p style="margin:0;line-height:40pt">&nbsp;</p><p style="margin:0;text-align:center;letter-spacing:0">_________________________________</p><p style="margin:0;font-weight:bold;text-align:center"><b>${esc(nom)}</b></p><p style="margin:0;text-align:center">${cargo}</p></td>`;
-  const otros = [mi.alumno ? firma(alumno, 'Alumno(a)') : '', i.reporta && !/subdirec/i.test(i.cargoReporta || '') && !/direc/i.test(i.reporta) ? firma(i.reporta, esc(i.cargoReporta || 'Quien reportó')) : ''].filter(Boolean);
-  const filasF = [[firma(dir, 'Director de la Escuela'), firma(sub, 'Subdirector de la Escuela')], [firma(famC, 'Padre, madre y/o Tutor'), otros[0] || '<td style="border:none"></td>'], ...(otros[1] ? [[otros[1], '<td style="border:none"></td>']] : [])];
+  const fp = k => pngFirma(i.curp, mi.firmas?.[k]);
+  const firma = (nom, cargo, png = '') => `<td width="50%" style="width:50%;padding:0 12pt;text-align:center;vertical-align:bottom;border:none">${png ? `<p style="margin:0;text-align:center;line-height:0"><img src="${png}" alt="" style="height:44pt;width:auto;max-width:160pt;margin-bottom:-10pt"></p>` : '<p style="margin:0;line-height:40pt">&nbsp;</p>'}<p style="margin:0;text-align:center;letter-spacing:0">_________________________________</p><p style="margin:0;font-weight:bold;text-align:center"><b>${esc(nom)}</b></p><p style="margin:0;text-align:center">${cargo}</p></td>`;
+  const otros = [mi.alumno ? firma(alumno, 'Alumno(a)', fp('alu')) : '', i.reporta && !/subdirec/i.test(i.cargoReporta || '') && !/direc/i.test(i.reporta) ? firma(i.reporta, esc(i.cargoReporta || 'Quien reportó')) : ''].filter(Boolean);
+  const filasF = [[firma(dir, 'Director de la Escuela'), firma(sub, 'Subdirector de la Escuela', fp('sub'))], [firma(famC, 'Padre, madre y/o Tutor', fp('fam')), otros[0] || '<td style="border:none"></td>'], ...(otros[1] ? [[otros[1], '<td style="border:none"></td>']] : [])];
   return (`<section class="hoja-imp rg" style="font-family:Arial,Helvetica,sans-serif;font-size:10.5pt;line-height:1.45;text-align:justify">${membreteOficial('', logo)}
     <p style="text-align:center;font-weight:700;margin:6pt 0 10pt">MINUTA DE ACUERDOS</p>
     <p>En la Ciudad de San Francisco de Campeche, Campeche; siendo las ${b(`${mi.hora || '____'} horas`)}, del día de hoy ${b(fechaTxt)}, estando reunidos en el domicilio que ocupa la Escuela ${b('Secundaria Técnica N.° 17')} Turno ${b('Vespertino')}, ubicado en ${b(f.domicilio || DOMICILIO_EST17)} de esta ciudad, por parte de la escuela ${b(mi.presentes)}, se hace constar que comparece ante nosotros el(la) ${b(famRol)}${mi.alumno ? `, acompañado(a) del alumno(a)` : ''}. Que el motivo de celebrar la presente Minuta de Acuerdos es relativo a ${b(motivo)}${i.cita.motivo ? `, con el propósito de ${esc(i.cita.motivo.charAt(0).toLowerCase() + i.cita.motivo.slice(1))}` : ''}, del alumno(a) ${b(alumno)} del ${b(gradoTxt)} grado, grupo ${b(g.slice(1))} de este Centro Educativo. Acto seguido se procede a desahogar la reunión en los términos siguientes:</p>
@@ -5161,10 +5209,11 @@ function htmlMinuta(i, logo) {
       <li style="margin:0 0 4pt"><b>Marco Local de Convivencia Escolar de Campeche:</b> estableciendo medidas formativas y preventivas para la sana convivencia.</li>
       <li style="margin:0 0 4pt"><b>Nueva Escuela Mexicana (NEM):</b> enfocada en el bienestar socioemocional y la corresponsabilidad de la familia como pilar del aprendizaje.</li></ul>
     <div style="break-inside:avoid"><p style="text-align:center;font-weight:700;margin:16pt 0 0">FIRMAN DE CONFORMIDAD MINUTA DE ACUERDOS</p>
-    <table width="100%" style="width:100%;border-collapse:collapse;font-size:9.5pt">${filasF.map(r => `<tr>${r.join('')}</tr>`).join('')}</table></div></section>`);
+    <table width="100%" style="width:100%;border-collapse:collapse;font-size:9.5pt">${filasF.map(r => `<tr>${r.join('')}</tr>`).join('')}</table>${notaFirmas(i) ? `<p style="margin:8pt 0 0;font-size:8pt;text-align:center">${esc(notaFirmas(i))}</p>` : ''}</div></section>`);
 }
+const notaFirmas = i => { const F = Object.values(i.cita?.minuta?.firmas || {}); return F.length ? `Firmado digitalmente en el celular de la Subdirección el ${fechaLarga(fISO(F[0].fecha || i.cita.minuta.fecha))} por: ${F.map(f => f.quien).join(', ')}.` : ''; };
 const asuntoMinuta = i => i.cita.minuta?.asunto || (esConf(i) ? 'se trata un asunto de carácter confidencial que obra en el expediente del alumno(a)' : sinOtrosAlumnos(i.hechos || '', i.curp));
-const imprimirMinuta = i => imprimir(htmlMinuta(i));
+const imprimirMinuta = async i => { if (i.cita?.minuta?.firmas && !contA.mapa) { try { await cargarContactos(); } catch (e) { console.warn(e); } } imprimir(htmlMinuta(i)); };
 // Word editable: .docx real armado aquí mismo (JSZip), para que abra en Word, WPS y el celular.
 async function descargarMinutaWord(i) {
   const JSZip = (await import('https://cdn.jsdelivr.net/npm/jszip@3.10.1/+esm')).default;
@@ -5191,10 +5240,14 @@ async function descargarMinutaWord(i) {
   const derecha = [P(['Ciclo escolar'], { al: 'right', sz: 15, after: 0 }), P([B(CICLO)], { al: 'right', sz: 15, after: 0 })].join('');
   const membrete = tabla([celda(1400, img, 'left') + celda(6700, centro) + celda(1838, derecha)], [1400, 6700, 1838]) + `<w:p><w:pPr><w:pBdr><w:bottom w:val="double" w:sz="6" w:space="1" w:color="1D2A44"/></w:pBdr><w:spacing w:after="200"/></w:pPr></w:p>`;
   const tit = t => P([B(t)], { al: 'center', after: 120 });
-  const firma = (nom, cargo) => celda(4969, [P([''], { al: 'center', after: 0 }), P([''], { al: 'center', after: 0 }), P([''], { al: 'center', after: 0 }), P(['_______________________________'], { al: 'center', after: 0 }), P([B(nom)], { al: 'center', sz: 19, after: 0 }), P([cargo], { al: 'center', sz: 19, after: 0 })].join(''));
-  const otros = [mi.alumno ? firma(alumno, 'Alumno(a)') : '', i.reporta && !/subdirec/i.test(i.cargoReporta || '') && !/direc/i.test(i.reporta) ? firma(i.reporta, i.cargoReporta || 'Quien reportó') : ''].filter(Boolean);
+  // Firmas hechas con el dedo: van como imagen sobre la línea de firma.
+  if (mi.firmas && !contA.mapa) { try { await cargarContactos(); } catch (e) { console.warn(e); } }
+  const imgsF = [], fp = k => pngFirma(i.curp, mi.firmas?.[k]);
+  const imgFirma = png => { const n = imgsF.push(png); return `<w:p><w:pPr><w:spacing w:after="0"/><w:jc w:val="center"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="1371600" cy="495300"/><wp:docPr id="${10 + n}" name="Firma ${n}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${10 + n}" name="firma${n}.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdF${n}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1371600" cy="495300"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`; };
+  const firma = (nom, cargo, png = '') => celda(4969, [P([''], { al: 'center', after: 0 }), png ? imgFirma(png) : P([''], { al: 'center', after: 0 }) + P([''], { al: 'center', after: 0 }), P(['_______________________________'], { al: 'center', after: 0 }), P([B(nom)], { al: 'center', sz: 19, after: 0 }), P([cargo], { al: 'center', sz: 19, after: 0 })].join(''));
+  const otros = [mi.alumno ? firma(alumno, 'Alumno(a)', fp('alu')) : '', i.reporta && !/subdirec/i.test(i.cargoReporta || '') && !/direc/i.test(i.reporta) ? firma(i.reporta, i.cargoReporta || 'Quien reportó') : ''].filter(Boolean);
   const vacia = celda(4969, P(['']));
-  const filasF = [firma(dir, 'Director de la Escuela') + firma(sub, 'Subdirector de la Escuela'), firma(famC, 'Padre, madre y/o Tutor') + (otros[0] || vacia), ...(otros[1] ? [otros[1] + vacia] : [])];
+  const filasF = [firma(dir, 'Director de la Escuela') + firma(sub, 'Subdirector de la Escuela', fp('sub')), firma(famC, 'Padre, madre y/o Tutor', fp('fam')) + (otros[0] || vacia), ...(otros[1] ? [otros[1] + vacia] : [])];
   const cuerpo = [membrete, tit('MINUTA DE ACUERDOS'),
     P(['En la Ciudad de San Francisco de Campeche, Campeche; siendo las ', B(`${mi.hora || '____'} horas`), ', del día de hoy ', B(fechaTxt), ', estando reunidos en el domicilio que ocupa la Escuela ', B('Secundaria Técnica N.° 17'), ' Turno ', B('Vespertino'), ', ubicado en ', B(f.domicilio || DOMICILIO_EST17), ' de esta ciudad, por parte de la escuela ', B(mi.presentes), ', se hace constar que comparece ante nosotros el(la) ', B(famRol), mi.alumno ? ', acompañado(a) del alumno(a)' : '', '. Que el motivo de celebrar la presente Minuta de Acuerdos es relativo a ', B(motivo), i.cita.motivo ? `, con el propósito de ${i.cita.motivo.charAt(0).toLowerCase() + i.cita.motivo.slice(1)}` : '', ', del alumno(a) ', B(alumno), ' del ', B(gradoTxt), ' grado, grupo ', B(grupo), ' de este Centro Educativo. Acto seguido se procede a desahogar la reunión en los términos siguientes:']),
     `<w:p><w:pPr><w:pBdr><w:bottom w:val="dashed" w:sz="6" w:space="1" w:color="000000"/></w:pBdr><w:spacing w:after="200"/></w:pPr></w:p>`,
@@ -5210,16 +5263,17 @@ async function descargarMinutaWord(i) {
     vineta('Ley de los Derechos de Niñas, Niños y Adolescentes del Estado de Campeche', 'garantizando su derecho a un entorno escolar seguro y a una vida libre de violencia.'),
     vineta('Marco Local de Convivencia Escolar de Campeche', 'estableciendo medidas formativas y preventivas para la sana convivencia.'),
     vineta('Nueva Escuela Mexicana (NEM)', 'enfocada en el bienestar socioemocional y la corresponsabilidad de la familia como pilar del aprendizaje.'),
-    P([''], { after: 120 }), tit('FIRMAN DE CONFORMIDAD MINUTA DE ACUERDOS').replace('<w:pPr>', '<w:pPr><w:keepNext/>'), tabla(filasF, [4969, 4969])].join('');
+    P([''], { after: 120 }), tit('FIRMAN DE CONFORMIDAD MINUTA DE ACUERDOS').replace('<w:pPr>', '<w:pPr><w:keepNext/>'), tabla(filasF, [4969, 4969]), ...(notaFirmas(i) ? [P([notaFirmas(i)], { al: 'center', sz: 16, after: 0 })] : [])].join('');
   const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"';
   const docXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${NS}><w:body>${cuerpo}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="567" w:footer="567" w:gutter="0"/></w:sectPr></w:body></w:document>`;
   const z = new JSZip();
-  z.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpg" ContentType="image/jpeg"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>');
+  z.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>');
   z.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
-  z.file('word/_rels/document.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdImg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/escudo.jpg"/><Relationship Id="rIdSt" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
+  z.file('word/_rels/document.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdImg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/escudo.jpg"/>${imgsF.map((_, n) => `<Relationship Id="rIdF${n + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/firma${n + 1}.png"/>`).join('')}<Relationship Id="rIdSt" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`);
   z.file('word/styles.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial" w:eastAsia="Arial"/><w:sz w:val="21"/><w:szCs w:val="21"/><w:lang w:val="es-MX"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>');
   z.file('word/document.xml', docXml);
   z.file('word/media/escudo.jpg', await (await fetch('logo-escuela.jpg')).arrayBuffer());
+  imgsF.forEach((png, n) => z.file(`word/media/firma${n + 1}.png`, png.split(',')[1], { base64: true }));
   const blob = await z.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
   a.download = `Minuta de acuerdos ${alumno} ${g[0]}${g.slice(1)} ${mi.fecha}.docx`;
@@ -5254,13 +5308,21 @@ function formCita(i, alVolver, resultado) {
         <div class="campo"><label for="fr-a1">Se compromete el alumno a…</label><textarea id="fr-a1" rows="2" placeholder="Por ejemplo: no traer objetos que no se piden en la escuela.">${esc((c.minuta?.acAlumno || []).join('\n'))}</textarea></div>
         <div class="campo"><label for="fr-a2">Se compromete la familia a…</label><textarea id="fr-a2" rows="2" placeholder="Por ejemplo: revisar la mochila antes de salir de casa.">${esc((c.minuta?.acFamilia || []).join('\n'))}</textarea></div>
         <div class="campo"><label for="fr-a3">Se compromete la escuela a…</label><textarea id="fr-a3" rows="2" placeholder="Por ejemplo: informar a la familia de cualquier situación nueva.">${esc((c.minuta?.acEscuela || []).join('\n'))}</textarea></div>
-        <div class="campo"><label for="fr-rev">Fecha para revisar si se cumplió (opcional)</label><input id="fr-rev" type="date" value="${c.minuta?.revision || ''}"></div></div>` : ''}
+        <div class="campo"><label for="fr-rev">Fecha para revisar si se cumplió (opcional)</label><input id="fr-rev" type="date" value="${c.minuta?.revision || ''}"></div>
+        <p style="margin:.7rem 0 .2rem"><b>✍️ Firmas en tu celular</b> <small>(opcionales: si firman aquí, salen en la minuta impresa y en el Word)</small></p>
+        ${c.minuta?.firmas && Object.keys(c.minuta.firmas).length ? `<p class="ayuda">Esta minuta ya tiene firma de: ${esc(Object.values(c.minuta.firmas).map(f => f.quien).join(', '))}. Si vuelven a firmar abajo, se reemplaza; si no, se queda la que tiene.</p>` : ''}
+        ${padFirma('fr-ff', 'Firma del familiar')}
+        <div id="fr-faw">${padFirma('fr-fa', 'Firma del alumno')}</div>
+        <div id="fr-fsw">${miFirma.get() ? `<label class="check"><input type="checkbox" id="fr-mf" checked> Poner mi firma (Subdirección) <img src="${miFirma.get()}" alt="Tu firma guardada" style="height:2.4rem;vertical-align:middle;background:#fff;border-radius:6px"></label> <button type="button" class="btn-texto" id="fr-mf-camb" style="color:var(--corteza)">cambiar mi firma</button>` : padFirma('fr-fs', 'Tu firma (Subdirección)', 'Se guarda en este celular: en las siguientes minutas solo palomeas «Poner mi firma».')}</div></div>` : ''}
     <div id="fr-nueva" ${resultado ? 'hidden' : ''}><div class="rp-nums"><div class="campo"><label for="fr-f">${resultado ? 'Nuevo día' : 'Día'}</label><input id="fr-f" type="date" value="${resultado ? '' : c.fecha || hoyISO()}"></div><div class="campo"><label for="fr-h">Hora</label><input id="fr-h" type="time" value="${c.hora || ''}"></div></div>
       ${resultado ? '' : `<div class="campo"><label for="fr-con">Le atiende</label><input id="fr-con" value="${esc(c.con || 'Subdirección')}"></div><div class="campo"><label for="fr-m">Motivo</label><input id="fr-m" value="${esc(c.motivo || '')}" placeholder="Por ejemplo: platicar sobre su conducta y acordar apoyos"></div>`}</div>
     <p id="fr-err" class="error" role="alert"></p><div class="fila-btn"><button type="button" class="btn oro" id="fr-ok">Guardar</button></div>`);
   if (resultado) $('#fr-r').addEventListener('change', e => { $('#fr-acw').hidden = e.target.value !== 'asistio'; $('#fr-nueva').hidden = e.target.value === 'asistio'; });
+  if (resultado) { activarFirmas($('#modal-cuerpo'));
+    const verAlu = () => { $('#fr-faw').hidden = !$('#fr-alu').checked; }; verAlu(); $('#fr-alu').addEventListener('change', verAlu);
+    $('#fr-mf-camb')?.addEventListener('click', () => { $('#fr-fsw').innerHTML = padFirma('fr-fs', 'Tu firma (Subdirección)', 'Se guarda en este celular para las siguientes minutas.'); activarFirmas($('#fr-fsw')); }); }
   $('#fr-ok').addEventListener('click', async ev => {
-    const err = $('#fr-err'); let cita, extra = {};
+    const err = $('#fr-err'); let cita, extra = {}, firmasPend = [];
     if (!resultado) {
       if (!$('#fr-f').value || !$('#fr-h').value) { err.textContent = 'Pon el día y la hora.'; return; }
       cita = { fecha: $('#fr-f').value, hora: $('#fr-h').value, con: $('#fr-con').value.trim(), motivo: $('#fr-m').value.trim(), enviado: '', resultado: '', acuerdos: '', hist: c.hist || [], porConfirmar: false };
@@ -5273,6 +5335,10 @@ function formCita(i, alVolver, resultado) {
           acAlumno: ren('#fr-a1'), acFamilia: ren('#fr-a2'), acEscuela: ren('#fr-a3'), revision: $('#fr-rev').value || '' };
         if (!mi.acAlumno.length && !mi.acFamilia.length && !mi.acEscuela.length) { err.textContent = 'Escribe al menos un acuerdo.'; return; }
         if (!mi.familia) { err.textContent = 'Escribe quién de la familia asistió.'; return; }
+        const fF = leerFirma('fr-ff'), fA = mi.alumno ? leerFirma('fr-fa') : '', fSn = leerFirma('fr-fs'), fS = fSn || ($('#fr-mf')?.checked ? miFirma.get() : '');
+        if (fSn) miFirma.set(fSn);
+        mi.firmas = { ...(c.minuta?.firmas || {}) }; if (!mi.alumno) delete mi.firmas.alu; if ($('#fr-mf') && !$('#fr-mf').checked && !fSn) delete mi.firmas.sub;
+        firmasPend = [fF && ['fam', fF, mi.familia, 'Padre, madre y/o tutor'], fA && ['alu', fA, iniciales(nomInc(i)), 'Alumno(a)'], fS && ['sub', fS, estado.config?.subdirector || 'Subdirección', 'Subdirector']].filter(Boolean);
         const ac = acuerdosTxt(mi);
         cita = { ...c, resultado: 'asistio', acuerdos: ac, minuta: mi, hist: [...hist, { fecha: hoyISO(), resultado: 'asistio', acuerdos: ac, cita: c.fecha }] }; }
       else { const nf = $('#fr-f').value; if (r === 'reprogramada' && !nf) { err.textContent = 'Pon el nuevo día.'; return; }
@@ -5280,7 +5346,9 @@ function formCita(i, alVolver, resultado) {
         cita = nf ? { ...c, fecha: nf, hora: $('#fr-h').value || c.hora, resultado: '', enviado: '', acuerdos: '', hist } : { ...c, resultado: r, hist }; }
     }
     ev.target.disabled = true;
-    try { await updateDoc(refInc(i), { cita, ...extra }); bitacora(resultado ? 'resultado de cita' : 'cita con la familia', nomInc(i)); cerrarModal(); await trasGuardarInc(alVolver);
+    try {
+      if (firmasPend.length) { const refs = await guardarFirmas(i.curp, firmasPend.map(([, png, quien, rol]) => ({ png, quien, rol })), i.id); firmasPend.forEach(([k], n) => { cita.minuta.firmas[k] = refs[n]; }); }
+      await updateDoc(refInc(i), { cita, ...extra }); bitacora(resultado ? 'resultado de cita' : 'cita con la familia', nomInc(i)); cerrarModal(); await trasGuardarInc(alVolver);
       if (cita.minuta && cita.resultado === 'asistio') { i.cita = cita; opcionesMinuta(i, alVolver); }
       else aviso(resultado ? 'Resultado guardado. Si ya quedó resuelto, márcalo como atendido en «Seguimiento».' : 'Cita guardada. Ahora envía el citatorio.'); }
     catch (e) { cerrarModal(); errorInc(e); }
