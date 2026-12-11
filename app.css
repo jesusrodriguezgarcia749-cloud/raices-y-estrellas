@@ -836,3 +836,8 @@ body.eia-presentando{overflow:hidden}
 .firma-ver img { display: block; height: 3.2rem; width: auto; max-width: 11rem; background: #fff; border: 1px solid var(--linea, #ddd); border-radius: 8px; }
 .firma-ver figcaption { font-size: .75rem; color: #6b6355; }
 .firmas-fila { display: block; }
+
+/* Botón de borrar (acciones que no se deshacen) */
+.btn.rojo { background: #B3261E; color: #fff; border-color: #B3261E; }
+.btn.rojo:disabled { opacity: .45; }
+.btn-borrar { color: #9B1C1C; }

@@ -3065,7 +3065,7 @@ function pedirSeguimiento(i, alVolver = null) {
   }));
 }
 function botonesInc(i, exp = true) {
-  return `${avisosInc(i)}<div class="fila-btn" style="margin-top:.4rem">${i.cita ? '' : `<button type="button" class="btn linea chico" data-inc-nc="${i.id}">Citar a la familia</button>`}<button type="button" class="btn ${estInc(i) === 'atendido' ? 'linea' : 'oro'} chico" data-inc-at="${i.id}">Seguimiento</button><button type="button" class="btn linea chico" data-inc-ed="${i.id}">Editar</button>${estInc(i) !== 'atendido' ? `<button type="button" class="btn linea chico" data-inc-pide="${i.id}">📲 Pedir seguimiento</button>` : ''}<button type="button" class="btn linea chico" data-inc-afec="${i.id}" title="Si hubo un alumno afectado, avisa a su familia (no cuenta como reporte)">👥 Avisar a la familia del afectado</button>${exp ? `<button type="button" class="btn linea chico" data-inc-exp="${esc(claveAl(i))}">Expediente del alumno</button>` : ''}</div>`;
+  return `${avisosInc(i)}<div class="fila-btn" style="margin-top:.4rem">${i.cita ? '' : `<button type="button" class="btn linea chico" data-inc-nc="${i.id}">Citar a la familia</button>`}<button type="button" class="btn ${estInc(i) === 'atendido' ? 'linea' : 'oro'} chico" data-inc-at="${i.id}">Seguimiento</button><button type="button" class="btn linea chico" data-inc-ed="${i.id}">Editar</button><button type="button" class="btn linea chico btn-borrar" data-inc-del="${i.id}">🗑️ Borrar</button>${estInc(i) !== 'atendido' ? `<button type="button" class="btn linea chico" data-inc-pide="${i.id}">📲 Pedir seguimiento</button>` : ''}<button type="button" class="btn linea chico" data-inc-afec="${i.id}" title="Si hubo un alumno afectado, avisa a su familia (no cuenta como reporte)">👥 Avisar a la familia del afectado</button>${exp ? `<button type="button" class="btn linea chico" data-inc-exp="${esc(claveAl(i))}">Expediente del alumno</button>` : ''}</div>`;
 }
 // El maestro puede corregir el texto desde su link; aquí se ve que lo corrigió y el texto original.
 function cajaEditado(i) {
@@ -3120,6 +3120,7 @@ function ligarBotonesInc(cont, alVolver = null) {
   const L = incA.lista || [];
   cont.querySelectorAll('[data-inc-at]').forEach(b => b.addEventListener('click', () => formAtencion(L.find(i => i.id === b.dataset.incAt), alVolver)));
   cont.querySelectorAll('[data-inc-ed]').forEach(b => b.addEventListener('click', () => formIncidencia(L.find(i => i.id === b.dataset.incEd), alVolver)));
+  cont.querySelectorAll('[data-inc-del]').forEach(b => b.addEventListener('click', () => borrarInc(L.find(i => i.id === b.dataset.incDel), alVolver)));
   cont.querySelectorAll('[data-inc-omit]').forEach(b => b.addEventListener('click', async () => {
     const [id, k] = b.dataset.incOmit.split('|'), i = L.find(z => z.id === id); if (!i) return;
     const om = { ...(i.omitir || {}), [k]: new Date().toISOString() };
@@ -3178,7 +3179,30 @@ function formIncidencia(i, alVolver = null, curpPre = '') {
       bitacora(i ? 'incidencia editada' : 'incidencia registrada', d.alumno); cerrarModal(); await trasGuardarInc(alVolver); aviso('Guardado.'); }
     catch (er) { e.target.disabled = false; cerrarModal(); errorInc(er); }
   });
-  $('#fi-borrar')?.addEventListener('click', async () => { if (!confirm('¿Eliminar este reporte? No se puede deshacer.')) return; try { await deleteDoc(refInc(i)); bitacora('incidencia eliminada', x.alumno); cerrarModal(); incA.lista = null; tabIncidencias(); } catch (er) { cerrarModal(); errorInc(er); } });
+  $('#fi-borrar')?.addEventListener('click', () => borrarInc(i, alVolver));
+}
+// Borrar un reporte, con doble confirmación: 1) «Sí, quiero borrarlo»; 2) escribir BORRAR. No se puede deshacer.
+function borrarInc(i, alVolver = null) {
+  if (!i) return;
+  const resumen = `<div class="tarjeta" style="margin:.4rem 0"><b>${esc(titulo(nomInc(i)))}</b> · ${esc(grpInc(i).replace(/^(\d)/, '$1.° '))} · ${fCorta(i.fecha)}<br><small>${esc((i.tipos || []).join(', '))}${i.reporta ? ` · Reportó: ${esc(i.reporta)}` : ''}</small>${esConf(i) ? '' : `<br><small>${esc((i.hechos || '').slice(0, 220))}${(i.hechos || '').length > 220 ? '…' : ''}</small>`}</div>`;
+  const extra = [segBase(i).length ? `${segBase(i).length} anotación${segBase(i).length === 1 ? '' : 'es'} de seguimiento` : '', i.cita ? 'la cita con la familia' : '', i.cita?.minuta ? 'la minuta de acuerdos' : ''].filter(Boolean);
+  abrirModal('🗑️ Borrar reporte', `${resumen}
+    <p><b>Primera confirmación.</b> ¿Seguro que quieres borrar este reporte?${extra.length ? ` También se borra ${extra.join(', ')}.` : ''}</p>
+    <p class="ayuda">Úsalo para reportes duplicados, de otro alumno o hechos por error. Si el caso ya se resolvió, mejor márcalo como «Atendido» en Seguimiento: así queda en el expediente.</p>
+    <div class="fila-btn"><button type="button" class="btn linea" id="bd-no">No, regresar</button><button type="button" class="btn rojo" id="bd-1">Sí, quiero borrarlo</button></div>
+    <div id="bd-paso2" hidden><p style="margin-top:.8rem"><b>Segunda confirmación.</b> Escribe <b>BORRAR</b> para confirmar. Esto no se puede deshacer.</p>
+      <div class="campo"><input id="bd-txt" autocomplete="off" autocapitalize="characters" placeholder="BORRAR"></div>
+      <p id="bd-err" class="error" role="alert"></p>
+      <div class="fila-btn"><button type="button" class="btn rojo" id="bd-2" disabled>Borrar definitivamente</button></div></div>`);
+  $('#bd-no').addEventListener('click', cerrarModal);
+  $('#bd-1').addEventListener('click', e => { e.target.disabled = true; $('#bd-paso2').hidden = false; $('#bd-txt').focus(); });
+  $('#bd-txt').addEventListener('input', e => { $('#bd-2').disabled = normal(e.target.value.trim()) !== 'borrar'; });
+  $('#bd-2').addEventListener('click', async e => {
+    if (normal($('#bd-txt').value.trim()) !== 'borrar') return;
+    e.target.disabled = true; e.target.textContent = 'Borrando…';
+    try { await deleteDoc(refInc(i)); bitacora('reporte borrado', `${nomInc(i)} · ${i.fecha || ''} · ${(i.tipos || []).join(', ')}`); cerrarModal(); await trasGuardarInc(alVolver); aviso('Reporte borrado.'); }
+    catch (er) { console.error(er); if (er.code === 'permission-denied') { cerrarModal(); errorInc(er); return; } e.target.disabled = false; e.target.textContent = 'Borrar definitivamente'; $('#bd-err').textContent = 'No se pudo borrar. Revisa tu conexión y vuelve a intentarlo.'; }
+  });
 }
 function formAtencion(i, alVolver = null) {
   const g = grpInc(i), S = segBase(i).map(a => ({ ...a }));
