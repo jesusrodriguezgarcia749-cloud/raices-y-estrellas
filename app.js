@@ -5169,7 +5169,7 @@ const verFirmasHtml = (curp, refs) => (refs || []).map(r => { const p = pngFirma
 const acuerdosTxt = mi => [['El alumno', mi.acAlumno], ['La familia', mi.acFamilia], ['La escuela', mi.acEscuela]].filter(([, L]) => L?.length).map(([q, L]) => `${q} se compromete a: ${L.join('; ')}.`).join(' ') + (mi.revision ? ` Revisión: ${fCorta(mi.revision)}.` : '');
 function textoMinuta(i) {
   const mi = i.cita.minuta, g = grpInc(i), sec = (q, L) => L?.length ? `\n\n*${q}:*\n${L.map((x, k) => `${k + 1}. ${x}`).join('\n')}` : '';
-  return `*Escuela Secundaria Técnica N.° 17 · Turno Vespertino*\n*Minuta de acuerdos*\n\nAlumno(a): ${iniciales(nomInc(i))}, ${g[0]}.° ${g.slice(1)}\nFecha: ${fechaLarga(fISO(mi.fecha))}\nAsistieron: ${mi.familia}${mi.alumno ? ', el alumno(a)' : ''} y, por la escuela, ${mi.presentes}.\nMotivo: ${i.cita.motivo || (i.tipos || []).join(', ') || 'seguimiento de un reporte'}.` +
+  return `*Escuela Secundaria Técnica N.° 17 · Turno Vespertino*\n*Minuta de acuerdos*\n\nAlumno(a): ${iniciales(nomInc(i))}, ${g[0]}.° ${g.slice(1)}\nFecha: ${fechaLarga(fISO(mi.fecha))}\nAsistieron: ${mi.familia}${mi.alumno ? ', el alumno(a)' : ''} y, por la escuela, ${mi.presentes}.\nMotivo: ${i.cita.motivo || tiposMinuta(i).join(', ') || 'seguimiento de un reporte'}.${mi.otros?.length ? `\nReportes tratados en la reunión: ${mi.otros.length + 1} (${[i.fecha, ...mi.otros.map(o => o.fecha)].sort().map(fCorta).join(', ')}).` : ''}` +
     sec('El alumno se compromete a', mi.acAlumno) + sec('La familia se compromete a', mi.acFamilia) + sec('La escuela se compromete a', mi.acEscuela) +
     (mi.revision ? `\n\nRevisaremos estos acuerdos el ${fechaLarga(fISO(mi.revision))}.` : '') + (notaFirmas(i) ? `\n\n✍️ ${notaFirmas(i)}` : '') + `\n\nGracias por su asistencia y su apoyo.\n${estado.config?.subdirector || 'Subdirección'}`;
 }
@@ -5214,7 +5214,7 @@ function htmlMinuta(i, logo) {
   const d = fISO(mi.fecha), fechaTxt = `${String(d.getDate()).padStart(2, '0')} de ${fechaLarga(d).replace(/^\d+ de /, '')}`;
   const b = t => `<b>${esc(t)}</b>`;
   const punto = (lab, L) => L?.length ? L.map(x => `<li style="margin:0 0 7pt"><b>${lab}:</b> ${esc(x.replace(/\.?$/, '.'))}</li>`).join('') : '';
-  const motivo = (i.tipos || []).length ? `la situación de ${i.tipos.join(', ').toLowerCase()}` : 'la conducta';
+  const tiposM = tiposMinuta(i), motivo = tiposM.length ? `la situación de ${tiposM.join(', ').toLowerCase()}` : 'la conducta';
   const fp = k => pngFirma(i.curp, mi.firmas?.[k]);
   const firma = (nom, cargo, png = '') => `<td width="50%" style="width:50%;padding:0 12pt;text-align:center;vertical-align:bottom;border:none">${png ? `<p style="margin:0;text-align:center;line-height:0"><img src="${png}" alt="" style="height:44pt;width:auto;max-width:160pt;margin-bottom:-10pt"></p>` : '<p style="margin:0;line-height:40pt">&nbsp;</p>'}<p style="margin:0;text-align:center;letter-spacing:0">_________________________________</p><p style="margin:0;font-weight:bold;text-align:center"><b>${esc(nom)}</b></p><p style="margin:0;text-align:center">${cargo}</p></td>`;
   const otros = [mi.alumno ? firma(alumno, 'Alumno(a)', fp('alu')) : '', i.reporta && !/subdirec/i.test(i.cargoReporta || '') && !/direc/i.test(i.reporta) ? firma(i.reporta, esc(i.cargoReporta || 'Quien reportó')) : ''].filter(Boolean);
@@ -5236,7 +5236,12 @@ function htmlMinuta(i, logo) {
     <table width="100%" style="width:100%;border-collapse:collapse;font-size:9.5pt">${filasF.map(r => `<tr>${r.join('')}</tr>`).join('')}</table>${notaFirmas(i) ? `<p style="margin:8pt 0 0;font-size:8pt;text-align:center">${esc(notaFirmas(i))}</p>` : ''}</div></section>`);
 }
 const notaFirmas = i => { const F = Object.values(i.cita?.minuta?.firmas || {}); return F.length ? `Firmado digitalmente en el celular de la Subdirección el ${fechaLarga(fISO(F[0].fecha || i.cita.minuta.fecha))} por: ${F.map(f => f.quien).join(', ')}.` : ''; };
-const asuntoMinuta = i => i.cita.minuta?.asunto || (esConf(i) ? 'se trata un asunto de carácter confidencial que obra en el expediente del alumno(a)' : sinOtrosAlumnos(i.hechos || '', i.curp));
+const asuntoBase = i => i.cita.minuta?.asunto || (esConf(i) ? 'se trata un asunto de carácter confidencial que obra en el expediente del alumno(a)' : sinOtrosAlumnos(i.hechos || '', i.curp));
+const otrosRepMinuta = i => (incA.lista || []).filter(x => x.id !== i.id && (i.curp ? x.curp === i.curp : nomInc(x) === nomInc(i))).sort((a, b) => (a.fecha || '').localeCompare(b.fecha || ''));
+// Los demás reportes del alumno que se trataron en la misma reunión (se eligen en «Resultado de la cita»).
+const otrosMinutaTxt = i => { const O = i.cita?.minuta?.otros || []; return O.length ? ` Asimismo, en esta reunión se tratan ${O.length === 1 ? 'el siguiente reporte' : `los siguientes ${O.length} reportes`} del alumno(a): ${O.map(o => `el ${fechaLarga(fISO(o.fecha))}, por ${(o.tipos || []).join(', ').toLowerCase() || 'conducta'}${o.hechos ? ` (${o.hechos.replace(/\.?\s*$/, '')})` : ''}`).join('; ')}.` : ''; };
+const asuntoMinuta = i => asuntoBase(i).replace(/\.?\s*$/, '.') + otrosMinutaTxt(i);
+const tiposMinuta = i => [...new Set([...(esConf(i) ? [] : i.tipos || []), ...(i.cita?.minuta?.otros || []).flatMap(o => o.tipos || [])])];
 const imprimirMinuta = async i => { if (i.cita?.minuta?.firmas && !contA.mapa) { try { await cargarContactos(); } catch (e) { console.warn(e); } } imprimir(htmlMinuta(i)); };
 // Word editable: .docx real armado aquí mismo (JSZip), para que abra en Word, WPS y el celular.
 async function descargarMinutaWord(i) {
@@ -5246,7 +5251,7 @@ async function descargarMinutaWord(i) {
   const fam = mi.familia, famC = /^(sr|sra|srita|c)\.?\s/i.test(fam) ? fam : `C. ${fam}`, famRol = /\(.+\)/.test(fam) ? famC : `${famC}, padre, madre y/o Tutor`;
   const alumno = iniciales(nomInc(i)), gradoTxt = ['', 'Primer', 'Segundo', 'Tercer'][+g[0]] || g[0], grupo = g.slice(1);
   const d = fISO(mi.fecha), fechaTxt = `${String(d.getDate()).padStart(2, '0')} de ${fechaLarga(d).replace(/^\d+ de /, '')}`;
-  const motivo = (i.tipos || []).length ? `la situación de ${i.tipos.join(', ').toLowerCase()}` : 'la conducta';
+  const tiposM = tiposMinuta(i), motivo = tiposM.length ? `la situación de ${tiposM.join(', ').toLowerCase()}` : 'la conducta';
   const x = t => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   // r: [texto, negrita] · P: párrafo con alineación, tamaño (medios puntos), espacio después y sangría
   const r = (t, b, sz) => `<w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/>${b ? '<w:b/>' : ''}${sz ? `<w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/>` : ''}</w:rPr><w:t xml:space="preserve">${x(t)}</w:t></w:r>`;
@@ -5329,6 +5334,11 @@ function formCita(i, alVolver, resultado) {
         <div class="campo"><label for="fr-pres">Por la escuela estuvieron</label><input id="fr-pres" value="${esc(c.minuta?.presentes || c.con || 'Subdirección')}"></div>
         <label class="check"><input type="checkbox" id="fr-alu" ${c.minuta?.alumno === false ? '' : 'checked'}> El alumno estuvo presente</label>
         <div class="campo"><label for="fr-as">Asunto a tratar (lo que pasó)</label><textarea id="fr-as" rows="3">${esc(c.minuta?.asunto ?? (esConf(i) ? '' : sinOtrosAlumnos(i.hechos, i.curp)))}</textarea><p class="ayuda">Por ley no se nombra a otros alumnos: escribe «un compañero» o «varios alumnos». En la minuta el alumno aparece solo con sus iniciales.</p></div>
+        ${(() => { const O = otrosRepMinuta(i); if (!O.length) return ''; const sel = c.minuta?.otros ? new Set(c.minuta.otros.map(o => o.id)) : null;
+          return `<div class="campo"><label>Otros reportes del alumno que se tratan en esta reunión</label>
+          <label class="check"><input type="checkbox" id="fr-otodos" ${!sel || O.every(x => sel.has(x.id)) ? 'checked' : ''}> <b>Incluir todos los reportes (${O.length})</b></label>
+          <div id="fr-olist" style="margin-left:1.2rem">${O.map(x => `<label class="check"><input type="checkbox" data-fro="${x.id}" ${!sel || sel.has(x.id) ? 'checked' : ''}> ${fCorta(x.fecha)} · ${esc(esConf(x) ? 'Confidencial' : (x.tipos || []).join(', ') || 'Reporte')}${x.reporta ? ` <small>(${esc(x.reporta)})</small>` : ''}</label>`).join('')}</div>
+          <p class="ayuda">Los que marques salen en la minuta, en «Asunto a tratar», con su fecha y lo que pasó (sin nombres de otros alumnos).</p></div>`; })()}
         <div class="campo"><label for="fr-a1">Se compromete el alumno a…</label><textarea id="fr-a1" rows="2" placeholder="Por ejemplo: no traer objetos que no se piden en la escuela.">${esc((c.minuta?.acAlumno || []).join('\n'))}</textarea></div>
         <div class="campo"><label for="fr-a2">Se compromete la familia a…</label><textarea id="fr-a2" rows="2" placeholder="Por ejemplo: revisar la mochila antes de salir de casa.">${esc((c.minuta?.acFamilia || []).join('\n'))}</textarea></div>
         <div class="campo"><label for="fr-a3">Se compromete la escuela a…</label><textarea id="fr-a3" rows="2" placeholder="Por ejemplo: informar a la familia de cualquier situación nueva.">${esc((c.minuta?.acEscuela || []).join('\n'))}</textarea></div>
@@ -5343,6 +5353,8 @@ function formCita(i, alVolver, resultado) {
     <p id="fr-err" class="error" role="alert"></p><div class="fila-btn"><button type="button" class="btn oro" id="fr-ok">Guardar</button></div>`);
   if (resultado) $('#fr-r').addEventListener('change', e => { $('#fr-acw').hidden = e.target.value !== 'asistio'; $('#fr-nueva').hidden = e.target.value === 'asistio'; });
   if (resultado) { activarFirmas($('#modal-cuerpo'));
+    $('#fr-otodos')?.addEventListener('change', e => document.querySelectorAll('[data-fro]').forEach(x => { x.checked = e.target.checked; }));
+    document.querySelectorAll('[data-fro]').forEach(x => x.addEventListener('change', () => { $('#fr-otodos').checked = [...document.querySelectorAll('[data-fro]')].every(y => y.checked); }));
     const verAlu = () => { $('#fr-faw').hidden = !$('#fr-alu').checked; }; verAlu(); $('#fr-alu').addEventListener('change', verAlu);
     $('#fr-mf-camb')?.addEventListener('click', () => { $('#fr-fsw').innerHTML = padFirma('fr-fs', 'Tu firma (Subdirección)', 'Se guarda en este celular para las siguientes minutas.'); activarFirmas($('#fr-fsw')); }); }
   $('#fr-ok').addEventListener('click', async ev => {
@@ -5359,6 +5371,8 @@ function formCita(i, alVolver, resultado) {
           acAlumno: ren('#fr-a1'), acFamilia: ren('#fr-a2'), acEscuela: ren('#fr-a3'), revision: $('#fr-rev').value || '' };
         if (!mi.acAlumno.length && !mi.acFamilia.length && !mi.acEscuela.length) { err.textContent = 'Escribe al menos un acuerdo.'; return; }
         if (!mi.familia) { err.textContent = 'Escribe quién de la familia asistió.'; return; }
+        const elegidos = new Set([...document.querySelectorAll('[data-fro]:checked')].map(x => x.dataset.fro));
+        mi.otros = otrosRepMinuta(i).filter(x => elegidos.has(x.id)).map(x => ({ id: x.id, fecha: x.fecha || '', tipos: esConf(x) ? [] : (x.tipos || []), hechos: esConf(x) ? 'asunto confidencial' : sinOtrosAlumnos(x.hechos || '', x.curp).slice(0, 300) }));
         const fF = leerFirma('fr-ff'), fA = mi.alumno ? leerFirma('fr-fa') : '', fSn = leerFirma('fr-fs'), fS = fSn || ($('#fr-mf')?.checked ? miFirma.get() : '');
         if (fSn) miFirma.set(fSn);
         mi.firmas = { ...(c.minuta?.firmas || {}) }; if (!mi.alumno) delete mi.firmas.alu; if ($('#fr-mf') && !$('#fr-mf').checked && !fSn) delete mi.firmas.sub;
