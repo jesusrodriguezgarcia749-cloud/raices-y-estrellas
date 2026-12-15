@@ -2867,7 +2867,8 @@ async function cargarIncidencias() {
   incA.avisos = todo.filter(i => i.clase === 'aviso');
   // Tareas y material (reporte rápido de los maestros): tampoco son reportes de conducta; van a su propia pestaña.
   incA.cumpl = todo.filter(i => i.clase === 'cumplimiento');
-  incA.lista = todo.filter(i => i.clase !== 'aviso' && i.clase !== 'cumplimiento');
+  incA.salud = todo.filter(i => i.clase === 'salud');
+  incA.lista = todo.filter(i => i.clase !== 'aviso' && i.clase !== 'cumplimiento' && i.clase !== 'salud');
 }
 function chipsTipos(t) { return (t || []).map(x => `<span class="etiqueta" style="background:#EEE7F7;color:#4B2A7A">${esc(x)}</span>`).join(' '); }
 const colEst = { pendiente: 'pend', seguimiento: 'pend', atendido: 'ok' };
@@ -3341,12 +3342,14 @@ function tabAlumno() {
   const resp = (c?.resp || []).slice().sort((x, y) => (y.fecha || '').localeCompare(x.fecha || ''));
   const fam = respuestaFamilia(L, msgs, resp);
   const AV = avisosDeAl(k);
+  const SA = (incA.salud || []).filter(x => curp ? x.curp === curp : nomInc(x) === nom).sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
   // Historial: todo lo que pasó con el alumno, lo más reciente primero.
   const hist = [
     ...L.map(i => ({ f: i.fecha, ic: '📋', t: `Incidencia: ${esConf(i) ? 'asunto confidencial' : (i.tipos || []).join(', ') || 'reporte'}`, d: `Reporta ${i.reporta || '—'}${i.asignatura ? `, ${i.asignatura}` : ''} · ${estTxt(i)}`, inc: i.id })),
     ...L.filter(i => i.cita).map(i => ({ f: i.cita.fecha, ic: '📅', t: `Cita con la familia, ${hora12(i.cita.hora)}`, d: i.cita.resultado ? `La familia ${RES_CITA[i.cita.resultado] || i.cita.resultado}` : i.cita.enviado ? 'Citatorio enviado' : 'Citatorio por enviar', inc: i.id })),
     ...L.flatMap(i => segBase(i).filter(x => x.autor && x.que && !(x.familia && resp.length)).map(x => ({ f: x.fecha, ic: '✍️', t: `${x.autor}${x.rol ? `, ${x.rol}` : ''}`, d: x.que, inc: i.id }))),
     ...resp.map(r => ({ f: r.fecha, ic: '📩', t: `Respuesta de la familia: ${(TIPOS_RESP.find(x => x[0] === r.tipo) || [, 'otra respuesta'])[1].toLowerCase()}`, d: `«${r.texto}»${Array.isArray(r.inc) && r.inc.length > 1 ? ` (sobre ${r.inc.length} reportes)` : ''}`, inc: (Array.isArray(r.inc) ? r.inc[0] : r.inc) || null })),
+    ...SA.map(x => ({ f: x.fecha, ic: '🩺', t: 'Acta de entrega por salud', d: `${(x.sintomas || []).join(', ')}${x.que ? ` · ${x.que}` : ''} · Se entregó a ${x.entrega || 'la familia'}` })),
     ...AV.map(av => ({ f: av.fecha, ic: tipoAv(av)[2], t: `Aviso a la familia: ${tipoAv(av)[1].toLowerCase()}`, d: `${av.que || ''}${av.acuerdos ? ` · Acuerdos: ${av.acuerdos}` : ''} · ${EST_AV[estAv(av)][0].toLowerCase()}` })),
     ...msgs.map(m => ({ f: fLoc(m.t), ic: '💬', t: `${TIPO_MSG[m.tipo] || 'Mensaje'} a la familia${m.canal && m.canal !== 'wa' ? ` (por ${CANAL[m.canal]})` : ''}`, d: m.resumen || '' })),
     ...R.map(r => ({ f: r.creadoISO, ic: '📝', t: `Reporte general de sus maestros${r.estado === 'abierto' ? ' (abierto)' : ''}`, d: `${Object.keys(r.enviados || {}).length} de ${r.materias.length} asignaturas llenas`, rep: r.id })),
@@ -3359,11 +3362,12 @@ function tabAlumno() {
     <div class="resumen" style="margin-top:.6rem"><div><b>${L.length}</b>incidencias</div><div${pend.length ? ' class="mal"' : ''}><b>${pend.length}</b>sin cerrar</div><div><b>${aten.length}</b>atendidas</div><div><b>${msgs.length}</b>mensajes a la familia</div>${lec ? `<div><b>${r1(lec.prom)}</b>comprensión lectora</div>` : ''}</div>
     ${L.length ? `<p style="margin:.5rem 0 0;padding:.45rem .7rem;border-radius:10px;background:${fam.alerta ? '#FBEAEA' : '#EEF5EE'}">👪 <b>Respuesta de la familia:</b> ${esc(fam.txt)}${fam.alerta ? `<br><b style="color:var(--rojo)">⚠️ ${esc(fam.alerta)}</b>` : ''}</p>` : ''}
     ${Object.keys(porTipo).length ? `<p class="ayuda" style="margin:.4rem 0 0">${Object.entries(porTipo).sort((x, y) => y[1] - x[1]).map(([t, n]) => `${esc(t)}: ${n}`).join(' · ')}</p>` : ''}
-    <div class="fila-btn" style="margin-top:.6rem">${curp ? '<button type="button" class="btn oro chico" id="al-inc">Registrar incidencia</button><button type="button" class="btn linea chico" id="al-aviso">📣 Aviso a la familia</button><button type="button" class="btn linea chico" id="al-msg">💬 Mensaje a la familia</button><button type="button" class="btn linea chico" id="al-resp">📩 Anotar respuesta de la familia</button>' : ''}${L.length ? '<button type="button" class="btn linea chico" id="al-fam">📲 Avisar reportes a la familia</button>' : ''}${curp ? '<button type="button" class="btn linea chico" id="al-rep">📝 Pedir reporte general</button>' : ''}${L.length ? '<button type="button" class="btn linea chico" id="al-imp">🖨️ Imprimir expediente</button>' : ''}</div></div>
+    <div class="fila-btn" style="margin-top:.6rem">${curp ? '<button type="button" class="btn oro chico" id="al-inc">Registrar incidencia</button><button type="button" class="btn linea chico" id="al-aviso">📣 Aviso a la familia</button><button type="button" class="btn linea chico" id="al-salud">🩺 Acta de salud</button><button type="button" class="btn linea chico" id="al-msg">💬 Mensaje a la familia</button><button type="button" class="btn linea chico" id="al-resp">📩 Anotar respuesta de la familia</button>' : ''}${L.length ? '<button type="button" class="btn linea chico" id="al-fam">📲 Avisar reportes a la familia</button>' : ''}${curp ? '<button type="button" class="btn linea chico" id="al-rep">📝 Pedir reporte general</button>' : ''}${L.length ? '<button type="button" class="btn linea chico" id="al-imp">🖨️ Imprimir expediente</button>' : ''}</div></div>
   <div class="tarjeta"><h3 style="margin:0 0 .4rem">🔴 Lo pendiente</h3>
     ${pend.length || citas.length || Rab.length ? `${Rab.map(r => { const no = r.materias.filter(m => !(r.enviados || {})[m.id] && !/sin docente/i.test(m.docente || '')); return `<div class="rep-fila" style="display:block"><b>📝 Reporte general abierto</b> <small>· ${Object.keys(r.enviados || {}).length} de ${r.materias.length} asignaturas${r.limite ? ` · entrega: ${fCorta(r.limite)}${r.limite < hoy && no.length ? ' <b style="color:var(--rojo)">(vencido)</b>' : ''}` : ''}</small>${no.length ? `<br><small>Faltan: ${esc(no.map(m => m.docente).join(', '))}</small>` : ''} <button type="button" class="btn linea chico" data-al-rep="${r.id}">Abrir</button></div>`; }).join('')}
       ${pend.map(i => filaInc(i, false)).join('')}` : '<p class="vacio">✅ Nada pendiente con este alumno.</p>'}</div>
   ${aten.length ? `<details class="tarjeta"><summary><h3 style="display:inline">🟢 Atendidas (${aten.length})</h3></summary><div>${aten.map(i => filaInc(i, false)).join('')}</div></details>` : ''}
+  ${SA.length ? `<div class="tarjeta"><h3 style="margin:0 0 .2rem">🩺 Actas de salud (${SA.length})</h3><p class="ayuda" style="margin:0 0 .4rem">No son reportes: el alumno se sintió mal y se entregó a su familia.</p>${SA.map(x => `<div class="rep-fila" style="display:block"><b>${fCorta(x.fecha)}${x.hora ? `, ${hora12(x.hora)}` : ''}</b> · ${esc((x.sintomas || []).join(', ') || 'malestar')} · entregado a ${esc(x.entrega || '—')}${x.firmas?.fam ? ' · ✍️ firmada' : ''} <button type="button" class="btn linea chico" data-sa-op="${x.id}">Imprimir o enviar</button></div>`).join('')}</div>` : ''}
   ${AV.length ? `<div class="tarjeta" id="al-avisos"><h3 style="margin:0 0 .2rem">📣 Avisos a la familia (${AV.length})</h3><p class="ayuda" style="margin:0 0 .4rem">No son reportes: el alumno no cometió falta.</p>${AV.map(filaAviso).join('')}</div>` : ''}
   <div class="tarjeta"><h3 style="margin:0 0 .4rem">🕓 Historial</h3>
     ${hist.length ? `<ol class="al-hist">${hist.map(h => `<li><span class="al-f">${fTab(String(h.f).includes('T') ? fLoc(h.f) : h.f)}</span><span class="al-ic">${h.ic}</span><span><b>${esc(h.t)}</b>${h.d ? `<br><small>${esc(h.d)}</small>` : ''}${h.inc ? ` <button type="button" class="btn-texto" data-hoy-ver="${h.inc}" style="color:var(--corteza)">ver</button>` : ''}${h.rep ? ` <button type="button" class="btn-texto" data-al-rep="${h.rep}" style="color:var(--corteza)">abrir</button>` : ''}</span></li>`).join('')}</ol>` : '<p class="vacio">Sin movimientos registrados.</p>'}
@@ -3374,6 +3378,8 @@ function tabAlumno() {
   $('#al-cont')?.addEventListener('click', () => formContacto(curp, aqui));
   $('#al-inc')?.addEventListener('click', () => formIncidencia(null, aqui, curp));
   $('#al-aviso')?.addEventListener('click', () => formAviso(null, aqui, curp));
+  $('#al-salud')?.addEventListener('click', () => formSalud(curp, aqui));
+  document.querySelectorAll('[data-sa-op]').forEach(b => b.addEventListener('click', () => { const x = (incA.salud || []).find(z => z.id === b.dataset.saOp); if (x) opcionesSalud(x, aqui); }));
   if ($('#al-avisos')) ligarAvisos($('#al-avisos'), aqui);
   $('#al-msg')?.addEventListener('click', () => formMensaje(curp, aqui));
   $('#al-resp')?.addEventListener('click', () => formRespuesta('', k));
@@ -4367,7 +4373,7 @@ function tabHoy() {
       ${esHoy ? '' : '<button type="button" class="btn linea chico" id="hd-hoy">Volver a hoy</button>'}</div>
     <div class="resumen hoy-res"><button type="button" data-ir="hoy-solo" aria-pressed="${verDia}"><b>${deHoy}</b>reportes ${deDia}${pendDia ? `<small class="hoy-pend">${pendDia} con avisos pendientes</small>` : ''}</button><button type="button" data-ir="hoy-hacer"><b>${porHacer.length}</b>por hacer</button><button type="button" data-ir="cv-citas"><b>${citasHoy.length}</b>citas ${deDia}</button><button type="button" data-ir="cv-msj"><b>${msj}</b>mensajes ${deDia}</button></div>
     ${esHoy ? cajaMiDia(hoy, citasHoy) : ''}
-    <div class="fila-btn"><button type="button" class="btn oro" id="cv-nueva">Registrar incidencia</button><button type="button" class="btn linea" id="cv-aviso">📣 Aviso a la familia</button>${nAvisar() ? `<button type="button" class="btn linea" id="cv-ir-av">📲 Avisos a familias en serie (${nAvisar()})</button>` : ''}<button type="button" class="btn linea" id="cv-ir-lk">🔗 Links del personal</button><button type="button" class="btn linea" id="cv-parte">📄 Reportes: director y tutores</button></div>
+    <div class="fila-btn"><button type="button" class="btn oro" id="cv-nueva">Registrar incidencia</button><button type="button" class="btn linea" id="cv-aviso">📣 Aviso a la familia</button><button type="button" class="btn linea" id="cv-salud">🩺 Acta de salud</button>${nAvisar() ? `<button type="button" class="btn linea" id="cv-ir-av">📲 Avisos a familias en serie (${nAvisar()})</button>` : ''}<button type="button" class="btn linea" id="cv-ir-lk">🔗 Links del personal</button><button type="button" class="btn linea" id="cv-parte">📄 Reportes: director y tutores</button></div>
     <div class="fila-btn" style="margin:.2rem 0 0"><small class="ayuda" style="align-self:center">Mostrar reportes de:</small>${[['7', 'Última semana'], ['30', 'Último mes'], ['todo', 'Todos']].map(([k, t]) => `<button type="button" class="btn ${(cvA.hRango || '7') === k ? 'oro' : 'linea'} chico" data-hr="${k}">${t}</button>`).join('')}</div></div>
     ${(() => { const P = avPend(); return P.length ? `<div class="tarjeta" id="hoy-avisos" style="border-left:4px solid #D9822B"><h3 style="margin:0 0 .3rem">📣 Avisos a familias por enviar (${P.length})</h3><p class="ayuda" style="margin:0 0 .4rem">Accidentes o alumnos afectados por un compañero: no son reportes, pero la familia debe saberlo.</p>${P.map(filaAviso).join('')}</div>` : ''; })()}
     ${cajaAcoso()}
@@ -4382,6 +4388,7 @@ function tabHoy() {
     ${listos.length ? `<details class="tarjeta hoy-listos"><summary><h2 style="display:inline">🟢 Resueltos (${listos.length})</h2></summary>${listos.map(i => tarjeta(i, 'verde')).join('')}</details>` : ''}`;
   $('#cv-nueva').addEventListener('click', () => formIncidencia());
   $('#cv-aviso')?.addEventListener('click', () => formAviso());
+  $('#cv-salud')?.addEventListener('click', () => formSalud());
   p.querySelectorAll('[data-md]').forEach(b => b.addEventListener('click', () => { const t = b.dataset.md;
     if (t.startsWith('#')) { const el = $(t); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); else if (t === '#hoy-hacer') $('#hoy-hacer')?.scrollIntoView({ behavior: 'smooth' }); }
     else { estado.pestana = t; panelDirectivo(); } }));
@@ -4525,6 +4532,114 @@ async function enviarAviso(av, alVolver) {
       if (av.curp) await registrarMsg(av.curp, { tipo: 'aviso', canal, txt, inc: [av.id], alumno: titulo(nomInc(av)), g: grpInc(av), resumen: tipoAv(av)[1] });
       bitacora('aviso enviado a la familia', nomInc(av)); cerrarModal(); await trasGuardarInc(alVolver); aviso('Aviso registrado como enviado.'); }
     catch (e) { cerrarModal(); errorInc(e); }
+  }));
+}
+
+/* ---------- Acta de entrega por salud ----------
+   Cuando un alumno se siente mal y se entrega a su familia: lo que presentó, lo que hizo la escuela, a quién se
+   entregó, las recomendaciones y las firmas con el dedo. No es un reporte: se guarda en «incidencias» con
+   clase 'salud' y no cuenta en las faltas del alumno. La escuela no diagnostica: el acta solo dice lo observado. */
+const SINTOMAS = ['Dolor abdominal', 'Fiebre', 'Vómito o náusea', 'Dolor de cabeza', 'Mareo o desmayo', 'Golpe o lesión', 'Dificultad para respirar', 'Crisis de ansiedad'];
+function recomSalud(sint, urg) {
+  const L = [`Llevar hoy mismo al alumno(a) a valoración médica${urg ? ', de preferencia al área de urgencias' : ''}.`];
+  if (sint.includes('Dolor abdominal')) L.push('No darle alimentos, laxantes ni medicamentos para el dolor hasta que lo valore un médico.');
+  else L.push('No darle medicamentos sin indicación del médico.');
+  if (sint.includes('Golpe o lesión')) L.push('Vigilar si aparecen somnolencia, vómito, dolor de cabeza intenso o hinchazón, y en ese caso acudir de inmediato a urgencias.');
+  L.push('Acudir de inmediato a urgencias si el malestar aumenta o aparecen fiebre alta, vómito persistente o dificultad para respirar.');
+  L.push('Informar a la escuela el diagnóstico y entregar el justificante médico para las faltas que se presenten.');
+  return L.join('\n');
+}
+async function formSalud(curpPre = '', alVolver = null) {
+  if (!contA.mapa) { try { await cargarContactos(); } catch { contA.mapa = {}; } }
+  const mf = miFirma.get();
+  abrirModal('🩺 Acta de entrega por salud', `
+    <p class="ayuda" style="margin-top:0">Para cuando un alumno se siente mal y se entrega a su familia. <b>No es un reporte</b>: no cuenta como falta. La escuela no diagnostica: anota solo lo que se observó.</p>
+    <div class="campo"><label for="sa-al">Alumno</label>${selectorAlumno('sa', curpPre)}</div>
+    <div class="rp-nums"><div class="campo"><label for="sa-f">Fecha</label><input id="sa-f" type="date" value="${hoyISO()}"></div><div class="campo"><label for="sa-h">Hora de entrega</label><input id="sa-h" type="time" value="${horaYa()}"></div></div>
+    <div class="campo"><label>Lo que presentó</label><div class="fila-btn" style="gap:.3rem .9rem">${SINTOMAS.map((t, k) => `<label class="check"><input type="checkbox" data-sint="${k}"> ${t}</label>`).join('')}</div></div>
+    <div class="campo"><label for="sa-que">Descripción</label><textarea id="sa-que" rows="3" maxlength="1200"></textarea>
+      <p class="rp-ej">💡 Ejemplo: Durante la clase de Matemáticas refirió dolor de cabeza fuerte y se le vio pálido; dijo que no había desayunado.</p></div>
+    <div class="campo"><label for="sa-at">Lo que hizo la escuela</label><textarea id="sa-at" rows="2" maxlength="800"></textarea>
+      <p class="rp-ej">💡 Ejemplo: Se le llevó a la Subdirección, se le dio agua y se le mantuvo en reposo acompañado; se llamó a su mamá a las 5:40 p. m.</p></div>
+    <div class="rp-nums"><div class="campo"><label for="sa-ent">Se entrega a (nombre)</label><input id="sa-ent" placeholder="Por ejemplo: Sra. Leydi Cu Sánchez"></div>
+      <div class="campo"><label for="sa-par">Parentesco</label><input id="sa-par" placeholder="mamá, papá, tío, abuela…"></div></div>
+    <label class="check"><input type="checkbox" id="sa-urg"> Se recomienda acudir a <b>urgencias</b> hoy mismo</label>
+    <div class="campo"><label for="sa-rec">Recomendaciones a la familia (una por renglón; puedes cambiarlas)</label><textarea id="sa-rec" rows="6"></textarea></div>
+    <p style="margin:.7rem 0 .2rem"><b>✍️ Firmas en tu celular</b></p>
+    ${padFirma('sa-ff', 'Firma de quien recibe al alumno')}
+    <div id="sa-fsw">${mf ? `<label class="check"><input type="checkbox" id="sa-mf" checked> Poner mi firma (Subdirección) <img src="${mf}" alt="Tu firma guardada" style="height:2.4rem;vertical-align:middle;background:#fff;border-radius:6px"></label> <button type="button" class="btn-texto" id="sa-mf-camb" style="color:var(--corteza)">cambiar mi firma</button>` : padFirma('sa-fs', 'Tu firma (Subdirección)', 'Se guarda en este celular para las siguientes actas y minutas.')}</div>
+    <p id="sa-err" class="error" role="alert"></p>
+    <div class="fila-btn"><button type="button" class="btn oro" id="sa-ok">Guardar el acta</button></div>`);
+  activarFirmas($('#modal-cuerpo'));
+  const sint = () => [...document.querySelectorAll('[data-sint]:checked')].map(b => SINTOMAS[+b.dataset.sint]);
+  let editada = false; const rec = $('#sa-rec');
+  const regen = () => { if (!editada) rec.value = recomSalud(sint(), $('#sa-urg').checked); };
+  regen(); rec.addEventListener('input', () => { editada = true; });
+  document.querySelectorAll('[data-sint]').forEach(b => b.addEventListener('change', () => { if (b.checked && b.dataset.sint === '0') $('#sa-urg').checked = true; regen(); }));
+  $('#sa-urg').addEventListener('change', regen);
+  const llenaFam = () => { const c = contA.mapa?.[$('#sa-al').value]; if (c && !$('#sa-ent').value) { $('#sa-ent').value = c.tutor || ''; $('#sa-par').value = c.parentesco || ''; } };
+  llenaFam(); $('#sa-al').addEventListener('change', llenaFam);
+  $('#sa-mf-camb')?.addEventListener('click', () => { $('#sa-fsw').innerHTML = padFirma('sa-fs', 'Tu firma (Subdirección)', 'Se guarda en este celular.'); activarFirmas($('#sa-fsw')); });
+  $('#sa-ok').addEventListener('click', async e => {
+    const curp = $('#sa-al').value, a = estado.alumnos.find(z => z.curp === curp), err = $('#sa-err');
+    if (!a) { err.textContent = 'Elige al alumno de la lista.'; return; }
+    const d = { clase: 'salud', curp, alumno: nombreCompleto(a), grado: a.grado, grupo: a.grupo, fecha: $('#sa-f').value, hora: $('#sa-h').value,
+      sintomas: sint(), que: $('#sa-que').value.trim(), atencion: $('#sa-at').value.trim(), entrega: $('#sa-ent').value.trim(), parentesco: $('#sa-par').value.trim(),
+      urgencias: $('#sa-urg').checked, recomendaciones: rec.value.split('\n').map(t => t.trim()).filter(Boolean), estado: 'cerrado', origen: 'manual', creadoISO: new Date().toISOString(), reporta: estado.config?.subdirector || 'Subdirección', cargoReporta: 'Subdirección' };
+    if (!d.fecha) { err.textContent = 'Falta la fecha.'; return; }
+    if (!d.sintomas.length && d.que.length < 5) { err.textContent = 'Marca lo que presentó o descríbelo.'; return; }
+    if (!d.entrega) { err.textContent = 'Escribe a quién se entrega al alumno.'; return; }
+    const fF = leerFirma('sa-ff'), fSn = leerFirma('sa-fs'), fS = fSn || ($('#sa-mf')?.checked ? mf : '');
+    if (fSn) miFirma.set(fSn);
+    e.target.disabled = true; e.target.textContent = 'Guardando…';
+    try {
+      const pend = [fF && ['fam', fF, `${d.entrega}${d.parentesco ? ` (${d.parentesco})` : ''}`, 'Quien recibe'], fS && ['sub', fS, estado.config?.subdirector || 'Subdirección', 'Subdirector']].filter(Boolean);
+      if (pend.length) { const refs = await guardarFirmas(curp, pend.map(([, png, quien, rol]) => ({ png, quien, rol })), 'salud'); d.firmas = {}; pend.forEach(([k], n) => { d.firmas[k] = refs[n]; }); }
+      const id = (await Promise.race([addDoc(collection(db, 'incidencias'), d), new Promise((_, no) => setTimeout(() => no(Object.assign(new Error('tardó'), { code: 'tardo' })), 20000))])).id;
+      bitacora('acta de entrega por salud', d.alumno); cerrarModal();
+      await trasGuardarInc(alVolver);
+      opcionesSalud({ ...d, id }, alVolver);
+    } catch (er) { console.error(er); e.target.disabled = false; e.target.textContent = 'Guardar el acta'; err.textContent = er.code === 'tardo' ? 'No hay conexión estable. Revisa el internet e inténtalo otra vez.' : 'No se pudo guardar. Vuelve a intentarlo.'; }
+  });
+}
+const notaFirmasSalud = s => { const F = Object.values(s.firmas || {}); return F.length ? `Firmado digitalmente en el celular de la Subdirección el ${fechaLarga(fISO(F[0].fecha || s.fecha))} por: ${F.map(f => f.quien).join(', ')}.` : ''; };
+function htmlSalud(s) {
+  const f = estado.config || {}, g = grpInc(s), sub = conTitulo(f.subdirector || 'Jesús Rodríguez García'), alumno = iniciales(nomInc(s));
+  const gradoTxt = ['', 'Primer', 'Segundo', 'Tercer'][+g[0]] || g[0], d = fISO(s.fecha), fechaTxt = `${String(d.getDate()).padStart(2, '0')} de ${fechaLarga(d).replace(/^\d+ de /, '')}`;
+  const b = t => `<b>${esc(t)}</b>`, quien = `C. ${s.entrega}${s.parentesco ? ` (${s.parentesco})` : ''}`;
+  const fp = k => pngFirma(s.curp, s.firmas?.[k]);
+  const firma = (nom, cargo, png = '') => `<td width="50%" style="width:50%;padding:0 12pt;text-align:center;vertical-align:bottom;border:none">${png ? `<p style="margin:0;text-align:center;line-height:0"><img src="${png}" alt="" style="height:44pt;width:auto;max-width:160pt;margin-bottom:-10pt"></p>` : '<p style="margin:0;line-height:40pt">&nbsp;</p>'}<p style="margin:0;text-align:center">_________________________________</p><p style="margin:2pt 0 0;text-align:center"><b>${esc(nom)}</b></p><p style="margin:0;text-align:center">${esc(cargo)}</p></td>`;
+  const presento = [(s.sintomas || []).join(', ').toLowerCase(), s.que ? sinOtrosAlumnos(s.que, s.curp) : ''].filter(Boolean).join('. ');
+  return `<section class="hoja-imp rg" style="font-family:Arial,Helvetica,sans-serif;font-size:10.5pt;line-height:1.45;text-align:justify">${membreteOficial('')}
+    <p style="text-align:center;font-weight:700;margin:6pt 0 10pt">ACTA DE ENTREGA DEL ALUMNO(A) POR MOTIVOS DE SALUD</p>
+    <p>En la Ciudad de San Francisco de Campeche, Campeche; siendo las ${b(`${s.hora || '____'} horas`)} del día ${b(fechaTxt)}, en las instalaciones de la Escuela ${b('Secundaria Técnica N.° 17')} Turno ${b('Vespertino')}, ubicada en ${b(f.domicilio || DOMICILIO_EST17)}, se hace constar lo siguiente:</p>
+    <p>Durante la jornada escolar, el alumno(a) ${b(alumno)} del ${b(gradoTxt)} grado, grupo ${b(g.slice(1))}, presentó: ${esc(presento.replace(/\.?\s*$/, '.'))}</p>
+    ${s.atencion ? `<p><b>Atención brindada por la escuela:</b> ${esc(s.atencion.replace(/\.?\s*$/, '.'))}</p>` : ''}
+    <p>Por lo anterior, se hace entrega del alumno(a) a ${b(quien)}, a quien la escuela hace las siguientes <b>recomendaciones</b>:</p>
+    <ol style="margin:4pt 0 8pt 16pt;padding:0">${(s.recomendaciones || []).map(r => `<li style="margin:0 0 5pt">${esc(r)}</li>`).join('')}</ol>
+    ${s.urgencias ? '<p style="border:1pt solid #000;padding:5pt 8pt;font-weight:700;text-align:center">Por la intensidad de lo observado, la escuela recomienda acudir HOY MISMO al área de urgencias.</p>' : ''}
+    <p>La escuela no realiza diagnósticos médicos: lo aquí descrito corresponde a lo observado durante la jornada escolar. ${b(quien)} manifiesta recibir al alumno(a) y quedar enterado(a) de las recomendaciones anteriores, comprometiéndose a informar a la escuela el diagnóstico médico.</p>
+    <p style="margin-top:6pt">Con fundamento en el <b>Interés Superior de la Niñez</b> y en el derecho a la protección de la salud de niñas, niños y adolescentes.</p>
+    <div style="break-inside:avoid"><p style="text-align:center;font-weight:700;margin:18pt 0 0">FIRMAN DE CONFORMIDAD</p>
+    <table width="100%" style="width:100%;border-collapse:collapse;font-size:9.5pt"><tr>${firma(sub, 'Subdirector de la Escuela', fp('sub'))}${firma(quien, 'Recibe al alumno(a)', fp('fam'))}</tr></table>
+    ${notaFirmasSalud(s) ? `<p style="margin:8pt 0 0;font-size:8pt;text-align:center">${esc(notaFirmasSalud(s))}</p>` : ''}</div></section>`;
+}
+const textoSalud = s => {
+  const f = estado.config || {};
+  return `ESCUELA SECUNDARIA TÉCNICA N.° 17 · Turno Vespertino\nActa de entrega por salud\n\nEstimado(a) ${s.entrega}:\n\nLe confirmamos que hoy ${fechaLarga(fISO(s.fecha))}${s.hora ? `, a las ${hora12(s.hora)}` : ''}, se le entregó a su hijo(a) ${titulo(nomInc(s))} porque durante la jornada escolar presentó: ${[(s.sintomas || []).join(', ').toLowerCase(), s.que].filter(Boolean).join('. ')}.${s.urgencias ? '\n\n⚠️ Le recomendamos acudir HOY MISMO al área de urgencias.' : ''}\n\nRecomendaciones:\n${(s.recomendaciones || []).map((r, k) => `${k + 1}. ${r}`).join('\n')}\n\nPor favor infórmenos el diagnóstico. Le deseamos una pronta recuperación.${notaFirmasSalud(s) ? `\n\n✍️ ${notaFirmasSalud(s)}` : ''}\n\nAtentamente,\n${f.subdirector || 'Jesús Rodríguez García'}\nSubdirector del Turno Vespertino`;
+};
+async function opcionesSalud(s, alVolver = null) {
+  if (!contA.mapa) { try { await cargarContactos(); } catch { contA.mapa = {}; } }
+  const cont = s.curp ? contA.mapa[s.curp] : null;
+  abrirModal('🩺 Acta de entrega por salud', `<p>Acta de <b>${esc(titulo(nomInc(s)))}</b>, ${fCorta(s.fecha)}${s.firmas?.fam ? ' · ✍️ firmada por quien lo recibió' : ''}.</p>
+    <div class="fila-btn"><button type="button" class="btn oro" id="so-imp">🖨️ Imprimir o guardar en PDF</button></div>
+    <div class="campo" style="margin-top:.8rem"><label for="so-txt">Mensaje para la familia (puedes corregirlo)</label><textarea id="so-txt" rows="9">${esc(textoSalud(s))}</textarea></div>
+    <div class="fila-btn">${btnPrincipal('so-env', cont, 'el acta')}</div>${btnsCanal(cont)}`);
+  $('#so-imp').addEventListener('click', async () => { if (s.firmas && !contA.mapa) { try { await cargarContactos(); } catch {} } imprimir(htmlSalud(s)); });
+  document.querySelectorAll('#modal-cuerpo [data-canal]').forEach(b => b.addEventListener('click', async () => {
+    const canal = b.dataset.canal, txt = $('#so-txt').value.trim(); if (!txt) return;
+    await enviarCanal(canal, cont, txt);
+    try { if (s.curp) await registrarMsg(s.curp, { tipo: 'aviso', canal, txt, inc: [s.id], alumno: titulo(nomInc(s)), g: grpInc(s), resumen: 'Acta de entrega por salud' }); bitacora('acta de salud enviada a la familia', nomInc(s)); aviso('Mensaje registrado.'); } catch (e) { console.warn(e); }
   }));
 }
 function cerrarAviso(av, alVolver) {
