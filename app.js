@@ -5254,9 +5254,19 @@ function activarFirmas(raiz = document) {
     const ctx = cv.getContext('2d'); let on = false, last = null;
     const pt = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
     const pinta = () => { ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = ctx.fillStyle = '#10204a'; };
-    cv.addEventListener('pointerdown', e => { e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch {} on = true; last = pt(e); pinta(); ctx.beginPath(); ctx.arc(last[0], last[1], 2.5, 0, 7); ctx.fill(); cv.parentElement.classList.add('firmada'); });
-    cv.addEventListener('pointermove', e => { if (!on) return; e.preventDefault(); const p = pt(e); pinta(); ctx.beginPath(); ctx.moveTo(last[0], last[1]); ctx.lineTo(p[0], p[1]); ctx.stroke(); cv.dataset.largo = (+cv.dataset.largo || 0) + Math.hypot(p[0] - last[0], p[1] - last[1]); last = p; });
-    ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => cv.addEventListener(t, () => { on = false; }));
+    // En iPhone, el dedo dentro de una ventana con scroll manda «pointercancel» y la firma se corta en el primer punto.
+    // Por eso el dedo se maneja con eventos táctiles (que sí se pueden bloquear) y el ratón o lápiz con pointer.
+    const ini = p => { on = true; last = p; pinta(); ctx.beginPath(); ctx.arc(p[0], p[1], 2.5, 0, 7); ctx.fill(); cv.parentElement.classList.add('firmada'); };
+    const mueve = p => { if (!on) return; pinta(); ctx.beginPath(); ctx.moveTo(last[0], last[1]); ctx.lineTo(p[0], p[1]); ctx.stroke(); cv.dataset.largo = (+cv.dataset.largo || 0) + Math.hypot(p[0] - last[0], p[1] - last[1]); last = p; };
+    const fin = () => { on = false; };
+    const tp = e => pt(e.touches[0] || e.changedTouches[0]);
+    cv.addEventListener('touchstart', e => { e.preventDefault(); ini(tp(e)); }, { passive: false });
+    cv.addEventListener('touchmove', e => { e.preventDefault(); mueve(tp(e)); }, { passive: false });
+    cv.addEventListener('touchend', e => { e.preventDefault(); fin(); }, { passive: false });
+    cv.addEventListener('touchcancel', fin);
+    cv.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') return; e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch {} ini(pt(e)); });
+    cv.addEventListener('pointermove', e => { if (e.pointerType === 'touch' || !on) return; e.preventDefault(); mueve(pt(e)); });
+    ['pointerup', 'pointercancel'].forEach(t => cv.addEventListener(t, e => { if (e.pointerType !== 'touch') fin(); }));
   });
   raiz.querySelectorAll('[data-fborra]').forEach(b => b.addEventListener('click', () => { const cv = raiz.querySelector(`canvas[data-firma="${b.dataset.fborra}"]`); if (!cv) return; cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); cv.dataset.largo = 0; cv.parentElement.classList.remove('firmada'); }));
 }
