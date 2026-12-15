@@ -3363,7 +3363,7 @@ function tabAlumno() {
     <div class="resumen" style="margin-top:.6rem"><div><b>${L.length}</b>incidencias</div><div${pend.length ? ' class="mal"' : ''}><b>${pend.length}</b>sin cerrar</div><div><b>${aten.length}</b>atendidas</div><div><b>${msgs.length}</b>mensajes a la familia</div>${lec ? `<div><b>${r1(lec.prom)}</b>comprensión lectora</div>` : ''}</div>
     ${L.length ? `<p style="margin:.5rem 0 0;padding:.45rem .7rem;border-radius:10px;background:${fam.alerta ? '#FBEAEA' : '#EEF5EE'}">👪 <b>Respuesta de la familia:</b> ${esc(fam.txt)}${fam.alerta ? `<br><b style="color:var(--rojo)">⚠️ ${esc(fam.alerta)}</b>` : ''}</p>` : ''}
     ${Object.keys(porTipo).length ? `<p class="ayuda" style="margin:.4rem 0 0">${Object.entries(porTipo).sort((x, y) => y[1] - x[1]).map(([t, n]) => `${esc(t)}: ${n}`).join(' · ')}</p>` : ''}
-    <div class="fila-btn" style="margin-top:.6rem">${curp ? '<button type="button" class="btn oro chico" id="al-inc">Registrar incidencia</button><button type="button" class="btn linea chico" id="al-aviso">📣 Aviso a la familia</button><button type="button" class="btn linea chico" id="al-salud">🩺 Acta de salud</button><button type="button" class="btn linea chico" id="al-msg">💬 Mensaje a la familia</button><button type="button" class="btn linea chico" id="al-resp">📩 Anotar respuesta de la familia</button>' : ''}${L.length ? '<button type="button" class="btn linea chico" id="al-fam">📲 Avisar reportes a la familia</button>' : ''}${curp ? '<button type="button" class="btn linea chico" id="al-rep">📝 Pedir reporte general</button>' : ''}${L.length ? '<button type="button" class="btn linea chico" id="al-imp">🖨️ Imprimir expediente</button>' : ''}</div></div>
+    <div class="fila-btn" style="margin-top:.6rem">${curp ? '<button type="button" class="btn oro chico" id="al-inc">Registrar incidencia</button><button type="button" class="btn linea chico" id="al-aviso">📣 Aviso a la familia</button><button type="button" class="btn linea chico" id="al-salud">🩺 Acta de salud</button>' + (c?.tel || c?.tel2 ? '<button type="button" class="btn oro chico" id="al-llam">📞 Llamar</button>' : '') + '<button type="button" class="btn linea chico" id="al-msg">💬 Mensaje a la familia</button><button type="button" class="btn linea chico" id="al-resp">📩 Anotar respuesta de la familia</button>' : ''}${L.length ? '<button type="button" class="btn linea chico" id="al-fam">📲 Avisar reportes a la familia</button>' : ''}${curp ? '<button type="button" class="btn linea chico" id="al-rep">📝 Pedir reporte general</button>' : ''}${L.length ? '<button type="button" class="btn linea chico" id="al-imp">🖨️ Imprimir expediente</button>' : ''}</div></div>
   <div class="tarjeta"><h3 style="margin:0 0 .4rem">🔴 Lo pendiente</h3>
     ${pend.length || citas.length || Rab.length ? `${Rab.map(r => { const no = r.materias.filter(m => !(r.enviados || {})[m.id] && !/sin docente/i.test(m.docente || '')); return `<div class="rep-fila" style="display:block"><b>📝 Reporte general abierto</b> <small>· ${Object.keys(r.enviados || {}).length} de ${r.materias.length} asignaturas${r.limite ? ` · entrega: ${fCorta(r.limite)}${r.limite < hoy && no.length ? ' <b style="color:var(--rojo)">(vencido)</b>' : ''}` : ''}</small>${no.length ? `<br><small>Faltan: ${esc(no.map(m => m.docente).join(', '))}</small>` : ''} <button type="button" class="btn linea chico" data-al-rep="${r.id}">Abrir</button></div>`; }).join('')}
       ${pend.map(i => filaInc(i, false)).join('')}` : '<p class="vacio">✅ Nada pendiente con este alumno.</p>'}</div>
@@ -3383,6 +3383,7 @@ function tabAlumno() {
   document.querySelectorAll('[data-sa-op]').forEach(b => b.addEventListener('click', () => { const x = (incA.salud || []).find(z => z.id === b.dataset.saOp); if (x) opcionesSalud(x, aqui); }));
   if ($('#al-avisos')) ligarAvisos($('#al-avisos'), aqui);
   $('#al-msg')?.addEventListener('click', () => formMensaje(curp, aqui));
+  $('#al-llam')?.addEventListener('click', () => formLlamar(curp, aqui));
   $('#al-resp')?.addEventListener('click', () => formRespuesta('', k));
   $('#al-fam')?.addEventListener('click', () => enviarAFamilia(L.slice().reverse(), aqui));
   $('#al-rep')?.addEventListener('click', () => { estado.pestana = 'reportes'; panelDirectivo(); setTimeout(() => { try { formNuevoReporte(curp); } catch { /* */ } }, 400); });
@@ -3660,13 +3661,41 @@ function tabDirectorio() {
   <div class="tarjeta"><h2>${g[0]}.° ${g.slice(1)} · Tutor(a): ${esc(TUTORES[g] || '—')}</h2>
     ${A.length ? A.sort(ordenAlumno).map(a => { const c = contA.mapa[a.curp]; return `<div class="rep-fila" style="display:flex;justify-content:space-between;gap:.6rem;align-items:center;flex-wrap:wrap">
       <span><b>${esc(nombreCompleto(a))}</b>${(m => m ? `<br><small style="color:var(--tinta2)">Último mensaje: ${fTab(fLoc(m.t))}, ${TIPO_MSG[m.tipo] || 'mensaje'}</small>` : '')((c?.msgs || []).slice(-1)[0])}<br><small>${c && (c.tel || c.tutor) ? `${esc(c.tutor || '—')}${c.parentesco ? ` (${esc(c.parentesco)})` : ''} · ${c.tel ? fmtTel(c.tel) : 'sin número'}${c.tel2 ? ` · ${fmtTel(c.tel2)}` : ''}${c.malo ? ' · <b style="color:var(--rojo)">número equivocado</b>' : ''}` : '<span style="color:var(--rojo)">Sin teléfono</span>'}</small></span>
-      <span class="fila-btn" style="margin:0"><button type="button" class="btn ${telOk(c) ? 'oro' : 'linea'} chico" data-cmsg="${a.curp}">📲 Mensaje</button><button type="button" class="btn linea chico" data-ced="${a.curp}">Editar</button></span></div>`; }).join('') : '<p class="vacio">Este grupo no tiene alumnos activos.</p>'}</div>`;
+      <span class="fila-btn" style="margin:0"><button type="button" class="btn ${telOk(c) ? 'oro' : 'linea'} chico" data-cmsg="${a.curp}">📲 Mensaje</button>${c?.tel || c?.tel2 ? `<button type="button" class="btn ${c?.malo ? 'linea' : 'oro'} chico" data-cllam="${a.curp}">📞 Llamar</button>` : ''}<button type="button" class="btn linea chico" data-ced="${a.curp}">Editar</button></span></div>`; }).join('') : '<p class="vacio">Este grupo no tiene alumnos activos.</p>'}</div>`;
   p.querySelectorAll('[data-cg]').forEach(b => b.addEventListener('click', () => { contA.grupo = b.dataset.cg; tabDirectorio(); }));
   p.querySelectorAll('[data-ced]').forEach(b => b.addEventListener('click', () => formContacto(b.dataset.ced, () => tabDirectorio())));
   p.querySelectorAll('[data-cmsg]').forEach(b => b.addEventListener('click', () => formMensaje(b.dataset.cmsg, () => tabDirectorio())));
+  p.querySelectorAll('[data-cllam]').forEach(b => b.addEventListener('click', () => formLlamar(b.dataset.cllam, () => tabDirectorio())));
   $('#ct-imp').addEventListener('click', () => $('#ct-arch').click());
   $('#ct-arch').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) importarContactos(f); });
   $('#ct-hoja').addEventListener('click', hojaContactos);
+}
+
+/* ---------- Llamar a la familia (emergencias) ----------
+   Llamada normal (tel:) o por WhatsApp (abre el chat; ahí se toca el teléfono). Cada llamada queda en el
+   historial de la familia con la hora, para que sirva de evidencia en actas y minutas. */
+async function formLlamar(curp, alVolver = null) {
+  if (!contA.mapa) { try { await cargarContactos(); } catch { contA.mapa = {}; } }
+  const a = estado.alumnos.find(x => x.curp === curp), c = contA.mapa[curp] || {};
+  const tels = [c.tel, c.tel2].map(soloDig).filter(t => t && t.length === 10);
+  const llam = () => (c.msgs || []).filter(m => m.tipo === 'llamada').slice(-5).reverse();
+  const pinta = () => {
+    abrirModal('📞 Llamar a la familia', `<p style="margin-top:0"><b>${esc(a ? nombreCompleto(a) : '')}</b>${a ? ` · ${a.grado}.° ${esc(a.grupo)}` : ''}<br>${esc(c.tutor || 'Sin nombre de tutor')}${c.parentesco ? ` (${esc(c.parentesco)})` : ''}${c.malo ? '<br><b style="color:var(--rojo)">⚠ Marcado como número equivocado</b>' : ''}</p>
+      <div class="campo"><label for="ll-mot">Motivo (opcional, queda en el historial)</label><input id="ll-mot" maxlength="140" placeholder="Por ejemplo: el alumno se siente mal; pasar por él"></div>
+      ${tels.map((t, k) => `<div class="fila-btn" style="margin:.5rem 0"><a class="btn oro" href="tel:+52${t}" data-ll="tel" data-t="${t}">📞 Llamar al ${fmtTel(t)}${tels.length > 1 ? (k ? ' (otro)' : ' (principal)') : ''}</a><a class="btn linea" href="https://wa.me/52${t}" target="_blank" rel="noopener" data-ll="wa" data-t="${t}">🟢 WhatsApp</a></div>`).join('') || '<p class="vacio">No hay teléfono registrado.</p>'}
+      <p class="ayuda">En WhatsApp se abre el chat de la familia: toca el ícono del teléfono arriba para llamar.</p>
+      <h3 style="margin:.8rem 0 .3rem">Últimas llamadas</h3>
+      ${llam().length ? llam().map(m => `<div class="rep-fila"><b>${fTab(fLoc(m.t))}, ${hora12(new Date(m.t).toTimeString().slice(0, 5))}</b> · ${m.canal === 'wa' ? 'por WhatsApp' : 'llamada'} al ${fmtTel(m.tel || '')}${m.txt && m.txt !== 'Llamada' ? ` · ${esc(m.txt)}` : ''}</div>`).join('') : '<p class="vacio">Sin llamadas registradas.</p>'}
+      <div class="fila-btn" style="margin-top:.8rem"><button type="button" class="btn linea" id="ll-fin">Listo</button></div>`);
+    document.querySelectorAll('#modal-cuerpo [data-ll]').forEach(b => b.addEventListener('click', () => {
+      const mot = $('#ll-mot').value.trim();
+      // Se registra sin detener la llamada (el enlace sigue su curso).
+      registrarMsg(curp, { tipo: 'llamada', canal: b.dataset.ll, tel: b.dataset.t, txt: mot || 'Llamada', alumno: a ? titulo(nombreCompleto(a)) : '', g: a ? `${a.grado}${a.grupo}` : '', resumen: `Llamada${b.dataset.ll === 'wa' ? ' por WhatsApp' : ''}${mot ? `: ${mot}` : ''}` })
+        .then(() => { bitacora('llamada a la familia', a ? nombreCompleto(a) : ''); setTimeout(pinta, 400); });
+    }));
+    $('#ll-fin').addEventListener('click', () => { cerrarModal(); alVolver && alVolver(); });
+  };
+  pinta();
 }
 function formContacto(curp, alVolver) {
   const a = estado.alumnos.find(x => x.curp === curp); if (!a) return;
@@ -3783,7 +3812,7 @@ const nAvisar = () => new Set(porAvisar(sumarDias(hoyISO(), -7)).map(claveAl)).s
 const porAvisar = desde => (incA.lista || []).filter(i => !avisadoInc(i) && !i.noAvisar && !i.cita && (!desde || (i.fecha || '') >= desde));
 const citPorEnviar = () => (incA.lista || []).filter(i => i.cita && !i.cita.enviado && !i.cita.resultado);
 const cvA = { rango: 'semana', mRango: 'hoy', mGrupo: 'todos' };
-const TIPO_MSG = { reporte: 'Aviso de reporte', citatorio: 'Citatorio', aviso: 'Aviso general', recordatorio: 'Recordatorio', felicitacion: 'Felicitación', libre: 'Mensaje', minuta: 'Minuta de acuerdos' };
+const TIPO_MSG = { reporte: 'Aviso de reporte', citatorio: 'Citatorio', aviso: 'Aviso general', recordatorio: 'Recordatorio', felicitacion: 'Felicitación', libre: 'Mensaje', minuta: 'Minuta de acuerdos', llamada: 'Llamada' };
 function avisoReportaTxt(i) {
   const g = grpInc(i);
   const q = [i.avisoTutor && `se turnó al tutor del grupo, ${TUTORES[g] || 'el tutor'}, para su seguimiento`, i.avisoFam && 'la escuela ya informó a la familia', i.cita?.enviado && `se citó a la familia para el ${fTab(i.cita.fecha)} a las ${hora12(i.cita.hora)}`, estInc(i) === 'atendido' && 'el caso ya quedó atendido'].filter(Boolean);
