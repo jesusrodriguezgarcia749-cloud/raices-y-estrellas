@@ -3349,6 +3349,7 @@ function tabAlumno() {
     ...L.filter(i => i.cita).map(i => ({ f: i.cita.fecha, ic: '📅', t: `Cita con la familia, ${hora12(i.cita.hora)}`, d: i.cita.resultado ? `La familia ${RES_CITA[i.cita.resultado] || i.cita.resultado}` : i.cita.enviado ? 'Citatorio enviado' : 'Citatorio por enviar', inc: i.id })),
     ...L.flatMap(i => segBase(i).filter(x => x.autor && x.que && !(x.familia && resp.length)).map(x => ({ f: x.fecha, ic: '✍️', t: `${x.autor}${x.rol ? `, ${x.rol}` : ''}`, d: x.que, inc: i.id }))),
     ...resp.map(r => ({ f: r.fecha, ic: '📩', t: `Respuesta de la familia: ${(TIPOS_RESP.find(x => x[0] === r.tipo) || [, 'otra respuesta'])[1].toLowerCase()}`, d: `«${r.texto}»${Array.isArray(r.inc) && r.inc.length > 1 ? ` (sobre ${r.inc.length} reportes)` : ''}`, inc: (Array.isArray(r.inc) ? r.inc[0] : r.inc) || null })),
+    ...(incA.cumpl || []).filter(x => curp && x.curp === curp).map(x => ({ f: x.fecha, ic: (x.faltas || []).includes('uniforme') ? '👕' : '⚡', t: x.asignatura === 'Revisión de uniforme' ? 'Revisión de uniforme' : `Tareas y material · ${x.asignatura || ''}`, d: `${(x.faltas || []).map(f => FALTAS_TX[f] || f).join(', ')}${x.nota ? ` (${x.nota})` : ''}${x.avisoFam ? ' · se avisó a la familia' : ''}` })),
     ...SA.map(x => ({ f: x.fecha, ic: '🩺', t: 'Acta de entrega por salud', d: `${(x.sintomas || []).join(', ')}${x.que ? ` · ${x.que}` : ''} · Se entregó a ${x.entrega || 'la familia'}` })),
     ...AV.map(av => ({ f: av.fecha, ic: tipoAv(av)[2], t: `Aviso a la familia: ${tipoAv(av)[1].toLowerCase()}`, d: `${av.que || ''}${av.acuerdos ? ` · Acuerdos: ${av.acuerdos}` : ''} · ${EST_AV[estAv(av)][0].toLowerCase()}` })),
     ...msgs.map(m => ({ f: fLoc(m.t), ic: '💬', t: `${TIPO_MSG[m.tipo] || 'Mensaje'} a la familia${m.canal && m.canal !== 'wa' ? ` (por ${CANAL[m.canal]})` : ''}`, d: m.resumen || '' })),
@@ -4373,7 +4374,7 @@ function tabHoy() {
       ${esHoy ? '' : '<button type="button" class="btn linea chico" id="hd-hoy">Volver a hoy</button>'}</div>
     <div class="resumen hoy-res"><button type="button" data-ir="hoy-solo" aria-pressed="${verDia}"><b>${deHoy}</b>reportes ${deDia}${pendDia ? `<small class="hoy-pend">${pendDia} con avisos pendientes</small>` : ''}</button><button type="button" data-ir="hoy-hacer"><b>${porHacer.length}</b>por hacer</button><button type="button" data-ir="cv-citas"><b>${citasHoy.length}</b>citas ${deDia}</button><button type="button" data-ir="cv-msj"><b>${msj}</b>mensajes ${deDia}</button></div>
     ${esHoy ? cajaMiDia(hoy, citasHoy) : ''}
-    <div class="fila-btn"><button type="button" class="btn oro" id="cv-nueva">Registrar incidencia</button><button type="button" class="btn linea" id="cv-aviso">📣 Aviso a la familia</button><button type="button" class="btn linea" id="cv-salud">🩺 Acta de salud</button>${nAvisar() ? `<button type="button" class="btn linea" id="cv-ir-av">📲 Avisos a familias en serie (${nAvisar()})</button>` : ''}<button type="button" class="btn linea" id="cv-ir-lk">🔗 Links del personal</button><button type="button" class="btn linea" id="cv-parte">📄 Reportes: director y tutores</button></div>
+    <div class="fila-btn"><button type="button" class="btn oro" id="cv-nueva">Registrar incidencia</button><button type="button" class="btn linea" id="cv-aviso">📣 Aviso a la familia</button><button type="button" class="btn linea" id="cv-salud">🩺 Acta de salud</button><button type="button" class="btn linea" id="cv-unif">👕 Revisión de uniforme</button>${nAvisar() ? `<button type="button" class="btn linea" id="cv-ir-av">📲 Avisos a familias en serie (${nAvisar()})</button>` : ''}<button type="button" class="btn linea" id="cv-ir-lk">🔗 Links del personal</button><button type="button" class="btn linea" id="cv-parte">📄 Reportes: director y tutores</button></div>
     <div class="fila-btn" style="margin:.2rem 0 0"><small class="ayuda" style="align-self:center">Mostrar reportes de:</small>${[['7', 'Última semana'], ['30', 'Último mes'], ['todo', 'Todos']].map(([k, t]) => `<button type="button" class="btn ${(cvA.hRango || '7') === k ? 'oro' : 'linea'} chico" data-hr="${k}">${t}</button>`).join('')}</div></div>
     ${(() => { const P = avPend(); return P.length ? `<div class="tarjeta" id="hoy-avisos" style="border-left:4px solid #D9822B"><h3 style="margin:0 0 .3rem">📣 Avisos a familias por enviar (${P.length})</h3><p class="ayuda" style="margin:0 0 .4rem">Accidentes o alumnos afectados por un compañero: no son reportes, pero la familia debe saberlo.</p>${P.map(filaAviso).join('')}</div>` : ''; })()}
     ${cajaAcoso()}
@@ -4389,6 +4390,7 @@ function tabHoy() {
   $('#cv-nueva').addEventListener('click', () => formIncidencia());
   $('#cv-aviso')?.addEventListener('click', () => formAviso());
   $('#cv-salud')?.addEventListener('click', () => formSalud());
+  $('#cv-unif')?.addEventListener('click', () => formUniforme());
   p.querySelectorAll('[data-md]').forEach(b => b.addEventListener('click', () => { const t = b.dataset.md;
     if (t.startsWith('#')) { const el = $(t); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); else if (t === '#hoy-hacer') $('#hoy-hacer')?.scrollIntoView({ behavior: 'smooth' }); }
     else { estado.pestana = t; panelDirectivo(); } }));
@@ -4641,6 +4643,98 @@ async function opcionesSalud(s, alVolver = null) {
     await enviarCanal(canal, cont, txt);
     try { if (s.curp) await registrarMsg(s.curp, { tipo: 'aviso', canal, txt, inc: [s.id], alumno: titulo(nomInc(s)), g: grpInc(s), resumen: 'Acta de entrega por salud' }); bitacora('acta de salud enviada a la familia', nomInc(s)); aviso('Mensaje registrado.'); } catch (e) { console.warn(e); }
   }));
+}
+
+/* ---------- Revisión de uniforme (grupal y rápida) ----------
+   Se escoge una falta y se va tocando a los alumnos que la tienen; se pueden mezclar grupos y varias faltas por alumno.
+   A cada alumno le queda su registro como «Tareas y material» (clase 'cumplimiento', falta 'uniforme'): no es un
+   reporte de conducta. Después sale la fila de mensajes, uno por familia, y un mensaje general por grupo sin nombres. */
+const UNIF = ['Uniforme que no es del día', 'Tenis en lugar de zapatos', 'Uniforme incompleto', 'Prenda que no es del uniforme', 'Sin suéter o chamarra del uniforme'];
+const unifMes = (curp, iso = hoyISO()) => (incA.cumpl || []).filter(i => i.curp === curp && (i.faltas || []).includes('uniforme') && (i.fecha || '').slice(0, 7) === iso.slice(0, 7)).length;
+const ORD_TX = ['', 'primera', 'segunda', 'tercera', 'cuarta', 'quinta', 'sexta', 'séptima', 'octava', 'novena', 'décima'];
+function formUniforme(alVolver = null) {
+  const marcas = {}; let pincel = UNIF[0], g = (() => { try { return sessionStorage.getItem('rye_unif_g') || ''; } catch { return ''; } })() || LISTA_GRUPOS[0].id;
+  abrirModal('👕 Revisión de uniforme', `
+    <p class="ayuda" style="margin-top:0"><b>1.</b> Toca qué le falta. <b>2.</b> Toca a los alumnos que lo tienen. Puedes cambiar de falta y de grupo sin perder lo marcado; si un alumno tiene dos faltas, tócalo con cada una. No es un reporte de conducta.</p>
+    <div class="rp-nums"><div class="campo"><label for="un-g">Grupo</label><select id="un-g">${LISTA_GRUPOS.map(x => `<option value="${x.id}" ${x.id === g ? 'selected' : ''}>${x.grado}.° ${x.grupo}</option>`).join('')}</select></div>
+      <div class="campo"><label for="un-f">Fecha</label><input id="un-f" type="date" value="${hoyISO()}"></div></div>
+    <div class="campo"><label>¿Qué le falta?</label><div class="fila-btn" id="un-pin" style="gap:.35rem">${UNIF.map((t, k) => `<button type="button" class="btn chico ${k ? 'linea' : 'oro'}" data-pin="${esc(t)}">${t}</button>`).join('')}<button type="button" class="btn linea chico" data-pin="__otro">Otro…</button></div>
+      <input id="un-otro" maxlength="80" placeholder="Por ejemplo: gorra o accesorios que no son del uniforme" hidden style="margin-top:.4rem;width:100%"></div>
+    <p style="margin:.6rem 0 .3rem"><b id="un-tit"></b> <small id="un-n"></small></p>
+    <div id="un-lista" class="busq-lista"></div>
+    <p class="error" id="un-err" role="alert"></p>
+    <div class="fila-btn"><button type="button" class="btn oro" id="un-ok">Guardar</button></div>`);
+  const nMarc = () => Object.values(marcas).filter(m => m.f.size).length;
+  const pinta = () => {
+    const A = estado.alumnos.filter(a => a.estado === 'activo' && `${a.grado}${a.grupo}` === g).sort(ordenAlumno);
+    $('#un-tit').textContent = `Marcando: ${pincel === '__otro' ? ($('#un-otro').value.trim() || 'otro (escríbelo arriba)') : pincel}`;
+    $('#un-n').textContent = nMarc() ? `· ${nMarc()} alumno${nMarc() === 1 ? '' : 's'} marcado${nMarc() === 1 ? '' : 's'} en total` : '';
+    $('#un-lista').innerHTML = A.length ? A.map(a => { const m = marcas[a.curp]?.f, n = unifMes(a.curp);
+      return `<button type="button" class="busq-fila" data-un="${a.curp}" style="${m?.size ? 'background:#FBEDEC;border-color:#C0392B' : ''}"><b>${m?.size ? '✔ ' : ''}${esc(nombreCompleto(a))}</b><span>${m?.size ? esc([...m].join(', ')) : ''}${n ? `${m?.size ? ' · ' : ''}${n} vez${n === 1 ? '' : 'es'} este mes` : ''}</span></button>`; }).join('') : '<p class="ayuda">No hay alumnos en este grupo.</p>';
+    $('#un-lista').querySelectorAll('[data-un]').forEach(b => b.addEventListener('click', () => {
+      const t = pincel === '__otro' ? $('#un-otro').value.trim() : pincel;
+      if (!t) { $('#un-err').textContent = 'Escribe qué le falta en el cuadro de «Otro».'; return; }
+      $('#un-err').textContent = '';
+      const a = estado.alumnos.find(z => z.curp === b.dataset.un), m = marcas[a.curp] ||= { a, f: new Set() };
+      m.f.has(t) ? m.f.delete(t) : m.f.add(t); pinta();
+    }));
+  };
+  pinta();
+  $('#un-g').addEventListener('change', e => { g = e.target.value; try { sessionStorage.setItem('rye_unif_g', g); } catch { /* */ } pinta(); });
+  $('#un-otro').addEventListener('input', pinta);
+  $('#un-pin').querySelectorAll('[data-pin]').forEach(b => b.addEventListener('click', () => {
+    pincel = b.dataset.pin; $('#un-pin').querySelectorAll('[data-pin]').forEach(x => x.className = `btn chico ${x === b ? 'oro' : 'linea'}`);
+    $('#un-otro').hidden = pincel !== '__otro'; if (pincel === '__otro') $('#un-otro').focus(); pinta();
+  }));
+  $('#un-ok').addEventListener('click', async e => {
+    const M = Object.values(marcas).filter(m => m.f.size), fecha = $('#un-f').value, err = $('#un-err');
+    if (!M.length) { err.textContent = 'Toca al menos a un alumno.'; return; }
+    if (!fecha) { err.textContent = 'Falta la fecha.'; return; }
+    e.target.disabled = true; e.target.textContent = 'Guardando…';
+    const lote = 'u' + Date.now().toString(36), ahora = new Date().toISOString(), quien = estado.config?.subdirector || 'Subdirección';
+    const tot = gg => estado.alumnos.filter(a => a.estado === 'activo' && `${a.grado}${a.grupo}` === gg).length;
+    try {
+      const docs = M.map(({ a, f }) => ({ clase: 'cumplimiento', origen: 'subdireccion', reporta: quien, cargoReporta: 'Subdirección', curp: a.curp, alumno: nombreCompleto(a), grado: a.grado, grupo: a.grupo,
+        fecha, asignatura: 'Revisión de uniforme', faltas: ['uniforme'], uniforme: [...f], nota: [...f].join(', ').toLowerCase(), urgente: true, lote: `${lote}-${a.grado}${a.grupo}`, nLote: M.filter(m => m.a.grado === a.grado && m.a.grupo === a.grupo).length, totalGrupo: tot(`${a.grado}${a.grupo}`), creadoISO: ahora }));
+      const ids = await Promise.race([Promise.all(docs.map(d => addDoc(collection(db, 'incidencias'), d))), new Promise((_, no) => setTimeout(() => no(Object.assign(new Error('tardó'), { code: 'tardo' })), 25000))]);
+      const R = docs.map((d, k) => ({ ...d, id: ids[k].id }));
+      (incA.cumpl ||= []).push(...R.filter(r => !incA.cumpl.some(x => x.id === r.id)));
+      bitacora(`revisión de uniforme (${R.length} alumnos)`, ''); cerrarModal();
+      aviso(`Listo: quedó registrado para ${R.length} alumno${R.length === 1 ? '' : 's'}.`);
+      colaUniforme(R, alVolver);
+    } catch (er) { console.error(er); e.target.disabled = false; e.target.textContent = 'Guardar'; err.textContent = er.code === 'tardo' ? 'No hay conexión estable. Revisa el internet e inténtalo otra vez.' : 'No se pudo guardar. Vuelve a intentarlo.'; }
+  });
+}
+function textoUnifFam(i) {
+  const n = unifMes(i.curp, i.fecha), d = fISO(i.fecha), hoy = i.fecha === hoyISO(), L = i.uniforme || [i.nota];
+  return `Estimada familia de *${titulo(nomInc(i))}* (${grpInc(i)[0]}.° ${grpInc(i).slice(1)}):\nLe informamos que ${hoy ? 'hoy, ' : 'el '}${DIAS_SEMX[d.getDay()]} ${d.getDate()}${hoy ? ',' : ''} su hijo(a) se presentó a la escuela sin el uniforme correcto: ${L.join(', ').toLowerCase()}.\nLe pedimos su apoyo para que asista con el uniforme completo que corresponde a cada día.${n >= 3 ? `\n\nCon esta, suman ${n} ocasiones en el mes, por lo que le pediremos acudir a la escuela para platicarlo.` : n === 2 ? '\n\nEs la segunda ocasión en el mes.' : ''}\n\nAtentamente,\n${estado.config?.subdirector || 'Subdirección'}\nSubdirector del Turno Vespertino`;
+}
+function textoUnifGrupo(I) {
+  const g = grpInc(I[0]), F = [...new Set(I.flatMap(i => i.uniforme || []))].map(t => t.toLowerCase()), quienes = I.length >= (I[0].totalGrupo || 99) * 0.5 ? 'la mayoría de los alumnos' : 'varios alumnos';
+  return `Buenas tardes, padres de familia de ${g[0]}.° ${g.slice(1)}.\nHoy, en la revisión de uniforme, ${quienes} se presentaron sin el uniforme correcto${F.length ? ` (${F.join('; ')})` : ''}.\nLes pedimos revisar que sus hijos asistan con el uniforme completo que corresponde a cada día, y zapatos escolares. A cada familia se le avisa en lo personal.\n\nAtentamente,\n${estado.config?.subdirector || 'Subdirección'}\nSubdirector del Turno Vespertino`;
+}
+async function colaUniforme(R, alVolver = null) {
+  if (!contA.mapa) { try { await cargarContactos(); } catch { contA.mapa = {}; } }
+  const porG = {}; R.forEach(i => (porG[grpInc(i)] ||= []).push(i));
+  const grEnv = new Set();
+  const pinta = () => {
+    const falta = R.filter(i => !i.avisoFam).length;
+    abrirModal('👕 Avisos de uniforme', `<p class="ayuda" style="margin-top:0">Toca «Enviar», manda el mensaje y regresa para el siguiente. Cada familia solo ve lo de su hijo(a). ${falta ? `Faltan <b>${falta}</b>.` : '<b>✅ Ya se avisó a todas las familias.</b>'} Si lo dejas para después, siguen en Convivencia, en «Tareas y material», en la lista de «Avisar hoy».</p>
+      ${Object.entries(porG).sort().map(([g, I]) => `<h3 style="margin:.8rem 0 .3rem">${gNomInc(g)} · ${I.length}</h3>
+        ${I.map(i => { const c = contA.mapa?.[i.curp], n = unifMes(i.curp, i.fecha); return `<div class="rep-fila" style="display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;align-items:center"><span><b>${esc(titulo(nomInc(i)))}</b><br><small>${esc((i.uniforme || []).join(', '))}${n >= 2 ? ` · ${n >= 3 ? '⚠ ' : ''}${n} veces este mes${n >= 3 ? ', conviene citar' : ''}` : ''}${telOk(c) ? '' : ' · sin teléfono registrado'}</small></span><button type="button" class="btn ${i.avisoFam ? 'linea' : 'oro'} chico" data-uf="${i.id}">${i.avisoFam ? '✓ Enviado' : '📲 Enviar'}</button></div>`; }).join('')}
+        <div class="fila-btn" style="margin-top:.3rem"><button type="button" class="btn ${grEnv.has(g) ? 'linea' : 'linea'} chico" data-ug="${g}">📢 ${grEnv.has(g) ? '✓ ' : ''}Mensaje general al grupo de papás (sin nombres)</button></div>`).join('')}
+      <div class="fila-btn" style="margin-top:.8rem"><button type="button" class="btn linea" id="uf-fin">Terminar</button></div>`);
+    document.querySelectorAll('#modal-cuerpo [data-uf]').forEach(b => b.addEventListener('click', async () => {
+      const i = R.find(z => z.id === b.dataset.uf), c = contA.mapa?.[i.curp], txt = textoUnifFam(i);
+      await enviarCanal(canalPref(c), c, txt);
+      try { const t = new Date().toISOString(); await updateDoc(refInc(i), { avisoFam: t }); i.avisoFam = t; const x = (incA.cumpl || []).find(z => z.id === i.id); if (x) x.avisoFam = t;
+        await registrarMsg(i.curp, { tipo: 'reporte', canal: canalPref(c), txt, inc: [i.id], alumno: titulo(nomInc(i)), g: grpInc(i), resumen: 'Revisión de uniforme' }); } catch (e) { console.warn(e); }
+      pinta();
+    }));
+    document.querySelectorAll('#modal-cuerpo [data-ug]').forEach(b => b.addEventListener('click', () => { grEnv.add(b.dataset.ug); open('https://wa.me/?text=' + encodeURIComponent(textoUnifGrupo(porG[b.dataset.ug])), '_blank', 'noopener'); pinta(); }));
+    $('#uf-fin').addEventListener('click', () => { cerrarModal(); alVolver ? alVolver() : (esCV(estado.pestana) && panelDirectivo()); });
+  };
+  pinta();
 }
 function cerrarAviso(av, alVolver) {
   if (!av) return;
@@ -4926,7 +5020,7 @@ async function syncTutores(forzar = false) {
 // Revisa cada minuto y medio lo que escriben tutores y maestros en su link, mientras la plataforma esté abierta.
 setInterval(() => { if (document.visibilityState === 'visible' && incA.lista && esCV(estado.pestana)) syncTutores(); }, 90000);
 /* ---------- Tareas y material (reporte rápido de los maestros) ---------- */
-const FALTAS_TX = { tarea: 'no entregó la tarea', material: 'no trajo material', libro: 'no trajo libro o cuaderno', trabajo: 'no trabajó en clase', uniforme: 'no traía uniforme' };
+const FALTAS_TX = { tarea: 'no entregó la tarea', material: 'no trajo material', libro: 'no trajo libro o cuaderno', trabajo: 'no trabajó en clase', uniforme: 'no traía el uniforme correcto' };
 const DIAS_SEMX = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 const diaTx = iso => { const d = fISO(iso); return `${DIAS_SEMX[d.getDay()]} ${d.getDate()}`; };
 function semanaCumpl(iso = hoyISO()) { const d = fISO(iso), w = d.getDay(), lun = sumarDias(iso, w === 0 ? -6 : 1 - w); return { desde: lun, hasta: sumarDias(lun, 4) }; }
@@ -4979,7 +5073,7 @@ function tabCumpl() {
   const grupos = [...new Set(cumplSemana(sem).map(grpInc))].sort();
   const p = $('#panel');
   p.innerHTML = `<div class="tarjeta"><h2>⚡ Tareas y material</h2>
-    <p class="ayuda">Lo que reportan los maestros con «Tareas y material» en su link. A cada alumno le queda su propio registro. <b>Cada viernes, el tutor de cada grupo envía a cada familia un solo resumen</b> de la semana desde su link; los urgentes los avisas tú el mismo día. Al grupo de papás va un mensaje general <b>sin nombres</b>.</p></div>
+    <p class="ayuda">Lo que reportan los maestros con «Tareas y material» en su link. A cada alumno le queda su propio registro. <b>Cada viernes, el tutor de cada grupo envía a cada familia un solo resumen</b> de la semana desde su link; los urgentes los avisas tú el mismo día. Al grupo de papás va un mensaje general <b>sin nombres</b>.</p><div class="fila-btn"><button type="button" class="btn oro" id="cu-unif">👕 Revisión de uniforme</button></div></div>
   <div class="tarjeta"><h3 style="margin-top:0">🔴 Avisar hoy (urgentes) · ${urg.length}</h3>${urg.length ? urg.map(i => `<div class="rep-fila" style="display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;align-items:center"><span><b>${esc(titulo(nomInc(i)))}</b> <small>· ${gNomInc(grpInc(i))} · ${esc(i.asignatura || '')} · ${(i.faltas || []).map(f => FALTAS_TX[f] || f).join(', ')}${i.nota ? ` (${esc(i.nota)})` : ''} · ${fCorta(i.fecha)} · ${esc(i.reporta || '')}</small></span><button type="button" class="btn oro chico" data-cu-av="${esc(i.id)}">📲 Avisar a la familia</button></div>`).join('') : '<p class="vacio">✅ No hay urgentes por avisar.</p>'}</div>
   <div class="tarjeta"><h3 style="margin-top:0">📅 Reportes de los últimos días</h3>${LH.length ? LH.map(I => `<div class="rep-fila" style="display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;align-items:center"><span><b>${fCorta(I[0].fecha)}</b> · ${gNomInc(grpInc(I[0]))} · ${esc(I[0].asignatura || '')} <small>· ${esc(I[0].reporta || '')} · ${(I[0].faltas || []).map(f => FALTAS_TX[f] || f).join(', ')}${I[0].nota ? ` (${esc(I[0].nota)})` : ''}</small><br><small><b>${I.length}</b>${I[0].totalGrupo ? ` de ${I[0].totalGrupo}` : ''} alumno${I.length === 1 ? '' : 's'}${I[0].urgente ? ' · urgente' : ''}</small></span><button type="button" class="btn linea chico" data-cu-gr="${esc(I[0].lote || I[0].id)}">📢 Mensaje general al grupo de papás</button></div>`).join('') : '<p class="vacio">Sin reportes en los últimos días.</p>'}</div>
   <div class="tarjeta"><h3 style="margin-top:0">📋 Resumen semanal por grupo</h3><p class="ayuda">Semana del ${fCorta(sem.desde)} al ${fCorta(sem.hasta)}. Se publica solo en el link de cada tutor (cada hora, y también al abrir tu panel) y se va actualizando. Si un grupo no tiene tutor con link, envíalo tú.</p>
@@ -4987,16 +5081,17 @@ function tabCumpl() {
     ${grupos.length ? grupos.map(g => { const R = resumenesSemana(g, sem), lk = linkTutor(g), M = tutA.sem?.[g], env = M ? R.filter(r => [...M.values()].some(x => x.alumno === r.alumno && x.enviado)).length : 0;
       return `<div class="rep-fila" style="display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;align-items:center"><span><b>${gNomInc(g)}</b> <small>· ${R.length} alumno${R.length === 1 ? '' : 's'} · ${R.filter(r => r.alerta).length} con 3 o más</small><br><small>${lk ? `Tutor(a): ${esc(titulo(lk.maestro))} · enviados ${env} de ${R.length}` : '⚠ Sin tutor con link: envíalo tú'}</small></span><button type="button" class="btn ${lk ? 'linea' : 'oro'} chico" data-cu-sem="${g}">Ver y enviar yo</button></div>`; }).join('') : '<p class="vacio">Esta semana no hay reportes de tareas o material.</p>'}</div>`;
   const aqui = () => { if (estado.pestana === 'cv-cumpl') tabCumpl(); };
-  p.querySelectorAll('[data-cu-gr]').forEach(b => b.addEventListener('click', () => { const I = lotes[b.dataset.cuGr]; if (I) open('https://wa.me/?text=' + encodeURIComponent(textoGrupoPapas(I)), '_blank', 'noopener'); }));
+  p.querySelectorAll('[data-cu-gr]').forEach(b => b.addEventListener('click', () => { const I = lotes[b.dataset.cuGr]; if (I) open('https://wa.me/?text=' + encodeURIComponent(I[0].asignatura === 'Revisión de uniforme' ? textoUnifGrupo(I) : textoGrupoPapas(I)), '_blank', 'noopener'); }));
   p.querySelectorAll('[data-cu-av]').forEach(b => b.addEventListener('click', async () => {
     const i = C.find(z => z.id === b.dataset.cuAv); if (!i) return; const c = i.curp ? contA.mapa[i.curp] : null;
-    const txt = `Estimada familia de *${titulo(nomInc(i))}* (${gNomInc(grpInc(i))}):\nLe informamos que hoy, en ${i.asignatura || 'clase'}, su hijo(a) ${(i.faltas || []).map(f => FALTAS_TX[f] || f).join(' y ')}${i.nota ? ` (${i.nota})` : ''}.\nLe pedimos platicarlo con él (ella) y apoyarlo para la próxima clase.\n\nAtentamente,\n${estado.config?.subdirector || 'Subdirección'}`;
+    const txt = i.asignatura === 'Revisión de uniforme' ? textoUnifFam(i) : `Estimada familia de *${titulo(nomInc(i))}* (${gNomInc(grpInc(i))}):\nLe informamos que hoy, en ${i.asignatura || 'clase'}, su hijo(a) ${(i.faltas || []).map(f => FALTAS_TX[f] || f).join(' y ')}${i.nota ? ` (${i.nota})` : ''}.\nLe pedimos platicarlo con él (ella) y apoyarlo para la próxima clase.\n\nAtentamente,\n${estado.config?.subdirector || 'Subdirección'}`;
     await enviarCanal(canalPref(c), c, txt);
-    try { const t = new Date().toISOString(); await updateDoc(refInc(i), { avisoFam: t }); i.avisoFam = t; await registrarMsg(i.curp, { tipo: 'reporte', canal: canalPref(c), txt, inc: [i.id], alumno: titulo(nomInc(i)), g: grpInc(i), resumen: 'Tareas y material' }); } catch (e) { console.warn(e); }
+    try { const t = new Date().toISOString(); await updateDoc(refInc(i), { avisoFam: t }); i.avisoFam = t; await registrarMsg(i.curp, { tipo: 'reporte', canal: canalPref(c), txt, inc: [i.id], alumno: titulo(nomInc(i)), g: grpInc(i), resumen: i.asignatura === 'Revisión de uniforme' ? 'Revisión de uniforme' : 'Tareas y material' }); } catch (e) { console.warn(e); }
     aqui();
   }));
   $('#cu-pub').addEventListener('click', async e => { e.target.disabled = true; e.target.textContent = 'Actualizando…'; await syncTutores(true); aviso(tutA.semError ? 'No se pudo publicar en los links de los tutores: falta el permiso en las reglas de Firebase.' : 'Listo: los tutores ya tienen el resumen actualizado.', !!tutA.semError); aqui(); });
   p.querySelectorAll('[data-cu-sem]').forEach(b => b.addEventListener('click', () => colaSemanal(b.dataset.cuSem)));
+  $('#cu-unif')?.addEventListener('click', () => formUniforme(aqui));
 }
 function colaSemanal(g) {
   const sem = semanaCumpl(), R = resumenesSemana(g, sem), firma = `${estado.config?.subdirector || 'Subdirección'}, Subdirección`, env = new Set();
